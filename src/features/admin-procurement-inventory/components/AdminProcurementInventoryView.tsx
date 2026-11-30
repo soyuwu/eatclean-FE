@@ -1,0 +1,1552 @@
+import { useEffect, useMemo, useState } from 'react'
+import {
+  App as AntdApp,
+  Button,
+  Empty,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Select,
+  Skeleton,
+  Table,
+  Tabs,
+  Tooltip,
+} from 'antd'
+import type { ColumnsType } from 'antd/es/table'
+import { useAdminContext } from '../../../shared/admin/AdminContext'
+import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
+import { formatDateTimeVn, formatDateVn, formatVnd } from '../../../shared/utils/format'
+import { toIsoDate } from '../../meal-catalog/schedule'
+import {
+  useApprovePo,
+  useCreateManualPo,
+  useCreateSupplier,
+  useDiscardLot,
+  useIssueFefo,
+  useProcurementInventory,
+  useReceivePo,
+  useResolvePoShortage,
+  useSendPo,
+  useToggleSupplierActive,
+} from '../hooks'
+import type {
+  CreateManualPoPayload,
+  CreateSupplierPayload,
+  InventoryLot,
+  PurchaseOrderDetail,
+  PurchaseOrderStatus,
+  PurchaseOrderType,
+  StockMovement,
+  Supplier,
+} from '../types'
+import './admin-procurement.css'
+
+export interface AdminProcurementInventoryViewProps {
+  deliveryDate: string
+  searchKeyword?: string
+}
+
+const PO_STATUS_FILTERS: { key: 'ALL' | PurchaseOrderStatus; label: string }[] = [
+  { key: 'ALL', label: 'Tất cả' },
+  { key: 'DRAFT', label: 'Nháp' },
+  { key: 'APPROVED', label: 'Đã duyệt' },
+  { key: 'SENT', label: 'Đã gửi NCC' },
+  { key: 'PARTIALLY_RECEIVED', label: 'Nhận một phần' },
+  { key: 'RECEIVED', label: 'Đã nhập đủ' },
+  { key: 'CANCELLED', label: 'Đã hủy' },
+]
+
+const PO_TYPE_LABEL: Record<PurchaseOrderType, string> = {
+  FRESH: 'Tươi sống',
+  DRY_PACKAGING: 'Đồ khô',
+}
+
+const MOVEMENT_REASON_LABEL: Record<StockMovement['reason'], string> = {
+  RECEIPT: 'Nhập kho',
+  ISSUE_TO_KITCHEN: 'Xuất bếp',
+  DISCARD_EXPIRED: 'Hủy hết hạn',
+  DISCARD_DAMAGED: 'Hủy hư hỏng',
+}
+
+const BATCH_OPTIONS = [
+  { value: 'pb-1', label: 'Mẻ Cá hồi áp chảo (1.00x · 68 suất)' },
+  { value: 'pb-2', label: 'Mẻ Ức gà nướng thảo mộc (1.00x · 74 suất)' },
+  { value: 'pb-3', label: 'Mẻ Bò thăn áp chảo tiêu đen (1.50x · 36 suất)' },
+]
+
+export function AdminProcurementInventoryView({
+  deliveryDate,
+  searchKeyword = '',
+}: AdminProcurementInventoryViewProps) {
+  const { message } = AntdApp.useApp()
+  const { hasRole, clearSearch } = useAdminContext()
+  const isAdmin = hasRole('ADMIN')
+  const isWarehouse = hasRole('WAREHOUSE')
+
+  const query = useProcurementInventory()
+  const approvePoMutation = useApprovePo()
+  const sendPoMutation = useSendPo()
+  const receivePoMutation = useReceivePo()
+  const resolveShortageMutation = useResolvePoShortage()
+  const createManualPoMutation = useCreateManualPo()
+  const issueFefoMutation = useIssueFefo()
+  const discardLotMutation = useDiscardLot()
+  const upsertSupplierMutation = useCreateSupplier()
+  const toggleSupplierMutation = useToggleSupplierActive()
+
+  const todayIso = toIsoDate(new Date())
+  const requiredMinExpiry = deliveryDate > todayIso ? deliveryDate : todayIso
+
+  const data = query.data
+  const pos = data?.purchase_orders ?? []
+  const pausedSupplierIds = useMemo(
+    () => new Set(data?.paused_supplier_ids ?? []),
+    [data?.paused_supplier_ids],
+  )
+  const lots = useMemo(
+    () =>
+      [...(data?.inventory_lots ?? [])].sort((a, b) =>
+        a.expiry_date.localeCompare(b.expiry_date),
+      ),
+    [data?.inventory_lots],
+  )
+  const movements = data?.stock_movements ?? []
+  const suppliers = data?.suppliers ?? []
+
+  const [statusFilter, setStatusFilter] = useState<'ALL' | PurchaseOrderStatus>('ALL')
+  const [selectedPoId, setSelectedPoId] = useState<string>('')
+  const [receiveQtyMap, setReceiveQtyMap] = useState<Record<string, number>>({})
+  const [lotCodeMap, setLotCodeMap] = useState<Record<string, string>>({})
+  const [expiryMap, setExpiryMap] = useState<Record<string, string>>({})
+
+  const [createPoModalOpen, setCreatePoModalOpen] = useState(false)
+  const [manualPoForm] = Form.useForm<CreateManualPoPayload>()
+  const [pdfPreviewPo, setPdfPreviewPo] = useState<PurchaseOrderDetail | null>(null)
+
+  const [issueLot, setIssueLot] = useState<InventoryLot | null>(null)
+  const [issueBatchId, setIssueBatchId] = useState<string>('pb-2')
+  const [issueQty, setIssueQty] = useState<number>(1)
+
+  const [discardLot, setDiscardLot] = useState<InventoryLot | null>(null)
+  const [discardReason, setDiscardReason] = useState<'DISCARD_EXPIRED' | 'DISCARD_DAMAGED'>(
+    'DISCARD_EXPIRED',
+  )
+  const [discardQty, setDiscardQty] = useState<number>(0.5)
+
+  const [supplierModalOpen, setSupplierModalOpen] = useState(false)
+  const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null)
+  const [supplierForm] = Form.useForm<CreateSupplierPayload>()
+
+  const q = searchKeyword.trim().toLowerCase()
+
+  const filteredPos = useMemo(() => {
+    return pos.filter((p) => {
+      const matchStatus = statusFilter === 'ALL' || p.status === statusFilter
+      const matchSearch =
+        !q ||
+        p.po_code.toLowerCase().includes(q) ||
+        p.supplier_name.toLowerCase().includes(q) ||
+        p.items.some((i) => i.ingredient_name.toLowerCase().includes(q))
+      return matchStatus && matchSearch
+    })
+  }, [pos, statusFilter, q])
+
+  const filteredLots = useMemo(
+    () =>
+      lots.filter(
+        (l) =>
+          !q ||
+          l.lot_code.toLowerCase().includes(q) ||
+          l.ingredient_name.toLowerCase().includes(q),
+      ),
+    [lots, q],
+  )
+
+  const filteredSuppliers = useMemo(
+    () =>
+      suppliers.filter(
+        (s) =>
+          !q ||
+          s.name.toLowerCase().includes(q) ||
+          (s.email?.toLowerCase().includes(q) ?? false) ||
+          (s.phone?.includes(q) ?? false),
+      ),
+    [suppliers, q],
+  )
+
+  useEffect(() => {
+    if (filteredPos.length > 0 && !filteredPos.some((p) => p.id === selectedPoId)) {
+      setSelectedPoId(filteredPos[0].id)
+    }
+  }, [selectedPoId, filteredPos])
+
+  const activePo: PurchaseOrderDetail | null = useMemo(
+    () => filteredPos.find((p) => p.id === selectedPoId) ?? filteredPos[0] ?? null,
+    [filteredPos, selectedPoId],
+  )
+
+  useEffect(() => {
+    if (!activePo) return
+    const nextQty: Record<string, number> = {}
+    const nextLot: Record<string, string> = {}
+    const nextExp: Record<string, string> = {}
+    for (const item of activePo.items) {
+      nextQty[item.id] = Math.max(0, Number((item.ordered_qty - item.received_qty_total).toFixed(3)))
+      nextLot[item.id] = item.default_lot_code
+      nextExp[item.id] = item.default_expiry_date
+    }
+    setReceiveQtyMap(nextQty)
+    setLotCodeMap(nextLot)
+    setExpiryMap(nextExp)
+  }, [activePo?.id, activePo?.status])
+
+  const poShortages = useMemo(() => {
+    if (!activePo) return []
+    return activePo.items
+      .filter((i) => i.ordered_qty > i.received_qty_total)
+      .map((i) => ({
+        ...i,
+        shortage_qty: Number((i.ordered_qty - i.received_qty_total).toFixed(3)),
+        approx_portions: Math.max(1, Math.round((i.ordered_qty - i.received_qty_total) * 4)),
+      }))
+  }, [activePo])
+
+  const handleApprovePo = async (po: PurchaseOrderDetail) => {
+    try {
+      await approvePoMutation.mutateAsync(po.id)
+      message.success(`Quản trị viên đã phê duyệt đơn mua hàng ${po.po_code}.`)
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'Không thể phê duyệt PO')
+    }
+  }
+
+  const handleSendPo = async (po: PurchaseOrderDetail) => {
+    try {
+      await sendPoMutation.mutateAsync(po.id)
+      message.success(`Kho đã xuất PDF và gửi ${po.po_code} tới ${po.supplier_email ?? 'NCC'}.`)
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'Không thể gửi PO tới nhà cung cấp')
+    }
+  }
+
+  const handleResolveShortage = async (
+    po: PurchaseOrderDetail,
+    strategy: 'EMERGENCY_PO' | 'SHORTAGE_P6',
+  ) => {
+    try {
+      await resolveShortageMutation.mutateAsync({ po_id: po.id, strategy })
+      if (strategy === 'EMERGENCY_PO') {
+        message.success(`Đã tạo đơn mua bù khẩn cho ${po.po_code}.`)
+      } else {
+        message.info(`Đã báo bếp ghi nhận thiếu hàng và mở hoàn tiền cho ${po.po_code}.`)
+      }
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'Không thể xử lý thiếu hàng')
+    }
+  }
+
+  const handleCreateManualPo = async (values: CreateManualPoPayload) => {
+    try {
+      const created = await createManualPoMutation.mutateAsync(values)
+      message.success(`Đã tạo đơn mua hàng thủ công ${created.po_code}.`)
+      setCreatePoModalOpen(false)
+      manualPoForm.resetFields()
+      setStatusFilter('ALL')
+      setSelectedPoId(created.id)
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'Không thể tạo PO thủ công')
+    }
+  }
+
+  const handleReceive = async (isPartial: boolean) => {
+    if (!activePo) return
+    try {
+      await receivePoMutation.mutateAsync({
+        purchase_order_id: activePo.id,
+        is_partial: isPartial,
+        items: activePo.items.map((item) => ({
+          purchase_order_item_id: item.id,
+          lot_code: lotCodeMap[item.id] ?? item.default_lot_code,
+          received_qty: receiveQtyMap[item.id] ?? 0,
+          expiry_date: expiryMap[item.id] ?? item.default_expiry_date,
+        })),
+      })
+      message.success(
+        isPartial
+          ? `Đã ghi nhận nhập một phần cho ${activePo.po_code}.`
+          : `Đã hoàn tất nhập kho theo lô cho ${activePo.po_code}.`,
+      )
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'Lỗi nhập kho')
+    }
+  }
+
+  const handleIssueFefo = async () => {
+    if (!issueLot) return
+    try {
+      await issueFefoMutation.mutateAsync({
+        inventory_lot_id: issueLot.id,
+        production_batch_id: issueBatchId,
+        qty: issueQty,
+        delivery_date: deliveryDate,
+      })
+      message.success(`Đã xuất ${issueQty} ${issueLot.unit} từ lô ${issueLot.lot_code} cho bếp.`)
+      setIssueLot(null)
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'Không thể xuất kho')
+    }
+  }
+
+  const handleDiscard = async () => {
+    if (!discardLot) return
+    try {
+      await discardLotMutation.mutateAsync({
+        inventory_lot_id: discardLot.id,
+        reason: discardReason,
+        qty: discardQty,
+      })
+      message.success(
+        `Đã ghi nhận hủy ${discardQty} ${discardLot.unit} (${MOVEMENT_REASON_LABEL[discardReason]}).`,
+      )
+      setDiscardLot(null)
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'Không thể ghi nhận hủy hàng')
+    }
+  }
+
+  const openSupplierModal = (sup: Supplier | null) => {
+    setEditingSupplier(sup)
+    if (sup) {
+      supplierForm.setFieldsValue({
+        name: sup.name,
+        email: sup.email ?? '',
+        phone: sup.phone ?? '',
+        address: sup.address ?? '',
+      })
+    } else {
+      supplierForm.resetFields()
+    }
+    setSupplierModalOpen(true)
+  }
+
+  const handleSaveSupplier = async (values: CreateSupplierPayload) => {
+    try {
+      await upsertSupplierMutation.mutateAsync({
+        ...values,
+        id: editingSupplier?.id,
+      })
+      message.success(
+        editingSupplier ? 'Đã cập nhật thông tin nhà cung cấp.' : 'Đã thêm nhà cung cấp mới.',
+      )
+      supplierForm.resetFields()
+      setSupplierModalOpen(false)
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'Không thể lưu nhà cung cấp')
+    }
+  }
+
+  const handleToggleSupplier = async (sup: Supplier) => {
+    try {
+      const res = await toggleSupplierMutation.mutateAsync(sup.id)
+      message.success(
+        res.is_paused
+          ? `Đã tạm ngưng nhà cung cấp ${res.supplier.name}.`
+          : `Đã kích hoạt nhà cung cấp ${res.supplier.name}.`,
+      )
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái NCC')
+    }
+  }
+
+  const lotColumns: ColumnsType<InventoryLot> = [
+    {
+      title: 'Nguyên liệu & Mã lô (FEFO)',
+      key: 'lot',
+      render: (_, r) => (
+        <div>
+          <div style={{ fontWeight: 700 }}>{r.ingredient_name}</div>
+          <div className="ec-meta-text tabular-nums">{r.lot_code}</div>
+        </div>
+      ),
+    },
+    {
+      title: 'Hạn sử dụng',
+      dataIndex: 'expiry_date',
+      key: 'expiry_date',
+      align: 'center',
+      width: 185,
+      render: (val: string) => {
+        const isExpiredToday = val < todayIso
+        const isShortForDelivery = val < requiredMinExpiry
+        return (
+          <StatusChip
+            label={
+              isExpiredToday
+                ? `Hết hạn · ${formatDateVn(val)}`
+                : isShortForDelivery
+                  ? `Ngắn hạn cho ${formatDateVn(deliveryDate)} · ${formatDateVn(val)}`
+                  : formatDateVn(val)
+            }
+            tone={isExpiredToday ? 'danger' : isShortForDelivery ? 'warning' : 'brand'}
+          />
+        )
+      },
+    },
+    {
+      title: 'Tồn thực tế',
+      dataIndex: 'quantity_on_hand',
+      key: 'quantity_on_hand',
+      align: 'right',
+      width: 120,
+      render: (val: number, r) => (
+        <strong className="tabular-nums" style={{ whiteSpace: 'nowrap' }}>
+          {val} {r.unit}
+        </strong>
+      ),
+    },
+    {
+      title: 'Đang giữ chỗ',
+      dataIndex: 'reserved_qty',
+      key: 'reserved_qty',
+      align: 'right',
+      width: 120,
+      render: (val: number, r) => {
+        const isBlocked = r.expiry_date < requiredMinExpiry
+        const effectiveReserved = isBlocked ? 0 : val
+        return (
+          <span
+            className="tabular-nums"
+            style={{
+              color: effectiveReserved > 0 ? 'var(--ec-secondary)' : 'var(--ec-text-secondary)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {effectiveReserved} {r.unit}
+          </span>
+        )
+      },
+    },
+    {
+      title: 'Thao tác',
+      key: 'actions',
+      align: 'center',
+      width: 205,
+      render: (_, r) => {
+        const isExpiredOrShort = r.expiry_date < requiredMinExpiry
+        const canIssue = isWarehouse && r.quantity_on_hand > 0 && !isExpiredOrShort
+        const issueTooltip = !isWarehouse
+          ? 'Chỉ nhân viên Kho mới được phép xuất kho FEFO'
+          : isExpiredOrShort
+            ? `Lô có HSD (${formatDateVn(r.expiry_date)}) sớm hơn ngày giao ${formatDateVn(deliveryDate)} — khóa xuất bếp`
+            : undefined
+        return (
+          <div style={{ display: 'inline-flex', gap: 6, justifyContent: 'center' }}>
+            <Tooltip title={issueTooltip}>
+              <span>
+                <Button
+                  size="small"
+                  type="default"
+                  disabled={!canIssue}
+                  onClick={() => {
+                    setIssueLot(r)
+                    setIssueQty(Math.min(r.quantity_on_hand, Math.max(0.5, r.reserved_qty || 1)))
+                  }}
+                >
+                  Xuất FEFO
+                </Button>
+              </span>
+            </Tooltip>
+            <Tooltip
+              title={!isWarehouse ? 'Chỉ nhân viên Kho mới được phép hủy lô tồn kho' : undefined}
+            >
+              <span>
+                <Button
+                  size="small"
+                  type="default"
+                  danger
+                  disabled={!isWarehouse || r.quantity_on_hand <= 0}
+                  onClick={() => {
+                    setDiscardLot(r)
+                    setDiscardReason(r.expiry_date < todayIso ? 'DISCARD_EXPIRED' : 'DISCARD_DAMAGED')
+                    setDiscardQty(
+                      r.expiry_date < todayIso ? r.quantity_on_hand : Math.min(r.quantity_on_hand, 0.5),
+                    )
+                  }}
+                >
+                  Hủy lô
+                </Button>
+              </span>
+            </Tooltip>
+          </div>
+        )
+      },
+    },
+  ]
+
+  const movementColumns: ColumnsType<StockMovement> = [
+    {
+      title: 'Thời điểm',
+      dataIndex: 'moved_at',
+      key: 'moved_at',
+      align: 'center',
+      width: 165,
+      render: (val: string) => (
+        <span className="tabular-nums" style={{ whiteSpace: 'nowrap' }}>
+          {formatDateTimeVn(val)}
+        </span>
+      ),
+    },
+    {
+      title: 'Lô & Nguyên liệu',
+      key: 'lot',
+      render: (_, r) => (
+        <span>
+          <strong>{r.ingredient_name}</strong>{' '}
+          <span className="ec-meta-text tabular-nums">({r.lot_code})</span>
+        </span>
+      ),
+    },
+    {
+      title: 'Loại biến động',
+      dataIndex: 'reason',
+      key: 'reason',
+      align: 'center',
+      width: 140,
+      render: (reason: StockMovement['reason']) => (
+        <StatusChip
+          label={MOVEMENT_REASON_LABEL[reason]}
+          tone={
+            reason === 'RECEIPT'
+              ? 'success'
+              : reason === 'ISSUE_TO_KITCHEN'
+                ? 'info'
+                : 'danger'
+          }
+        />
+      ),
+    },
+    {
+      title: 'Số lượng',
+      dataIndex: 'qty',
+      key: 'qty',
+      align: 'right',
+      width: 110,
+      render: (val: number, r) => (
+        <strong className="tabular-nums" style={{ whiteSpace: 'nowrap' }}>
+          {r.reason === 'RECEIPT' ? '+' : '−'}
+          {val} {r.unit}
+        </strong>
+      ),
+    },
+  ]
+
+  const supplierColumns: ColumnsType<Supplier> = [
+    {
+      title: 'Nhà cung cấp',
+      dataIndex: 'name',
+      key: 'name',
+      render: (v: string, r) => (
+        <div>
+          <div style={{ fontWeight: 700 }}>{v}</div>
+          <div className="ec-meta-text">{r.address ?? '—'}</div>
+        </div>
+      ),
+    },
+    {
+      title: 'Email nhận PO (PDF)',
+      dataIndex: 'email',
+      key: 'email',
+      align: 'center',
+      render: (v: string | null) => <span>{v ?? '—'}</span>,
+    },
+    {
+      title: 'Điện thoại',
+      dataIndex: 'phone',
+      key: 'phone',
+      align: 'center',
+      width: 140,
+      render: (v: string | null) => (
+        <span className="tabular-nums" style={{ whiteSpace: 'nowrap' }}>
+          {v ?? '—'}
+        </span>
+      ),
+    },
+    {
+      title: 'Trạng thái',
+      key: 'is_active',
+      align: 'center',
+      width: 130,
+      render: (_, r) => {
+        const active = !pausedSupplierIds.has(r.id)
+        return (
+          <StatusChip
+            label={active ? 'Hoạt động' : 'Tạm ngưng'}
+            tone={active ? 'success' : 'neutral'}
+          />
+        )
+      },
+    },
+    {
+      title: 'Thao tác',
+      key: 'actions',
+      align: 'center',
+      width: 190,
+      render: (_, r) => {
+        const active = !pausedSupplierIds.has(r.id)
+        const isRowToggling =
+          toggleSupplierMutation.isPending && toggleSupplierMutation.variables === r.id
+        return (
+          <div style={{ display: 'inline-flex', gap: 6, justifyContent: 'center' }}>
+            <Tooltip title={!isAdmin ? 'Chỉ Quản trị viên mới được sửa nhà cung cấp' : undefined}>
+              <span>
+                <Button size="small" disabled={!isAdmin} onClick={() => openSupplierModal(r)}>
+                  Sửa
+                </Button>
+              </span>
+            </Tooltip>
+            <Tooltip
+              title={!isAdmin ? 'Chỉ Quản trị viên mới được thay đổi trạng thái NCC' : undefined}
+            >
+              <span>
+                <Button
+                  size="small"
+                  danger={active}
+                  disabled={!isAdmin}
+                  loading={isRowToggling}
+                  onClick={() => void handleToggleSupplier(r)}
+                >
+                  {active ? 'Tạm ngưng' : 'Kích hoạt'}
+                </Button>
+              </span>
+            </Tooltip>
+          </div>
+        )
+      },
+    },
+  ]
+
+  const isPoSentOrReceived = Boolean(
+    activePo &&
+      (activePo.status === 'SENT' ||
+        activePo.status === 'PARTIALLY_RECEIVED' ||
+        activePo.status === 'RECEIVED'),
+  )
+  const isPartialLoading =
+    receivePoMutation.isPending && receivePoMutation.variables?.is_partial === true
+  const isFullReceiveLoading =
+    receivePoMutation.isPending && receivePoMutation.variables?.is_partial === false
+  const isEmergencyPoLoading =
+    resolveShortageMutation.isPending &&
+    resolveShortageMutation.variables?.strategy === 'EMERGENCY_PO'
+  const isShortageP6Loading =
+    resolveShortageMutation.isPending &&
+    resolveShortageMutation.variables?.strategy === 'SHORTAGE_P6'
+
+  return (
+    <QueryStateBoundary
+      isLoading={query.isLoading}
+      isError={query.isError}
+      error={query.error}
+      onRetry={() => void query.refetch()}
+      isEmpty={!data}
+      emptyTitle="Chưa có dữ liệu mua hàng & kho"
+      loadingSkeleton={
+        <div className="ec-card" style={{ padding: 20 }}>
+          <Skeleton active paragraph={{ rows: 6 }} />
+        </div>
+      }
+    >
+      <Tabs
+        items={[
+          {
+            key: 'po',
+            label: `Đơn mua hàng (PO) & Kiểm nhận X−2 (${pos.length})`,
+            children: (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div className="ec-filter-row">
+                    {PO_STATUS_FILTERS.map((f) => (
+                      <button
+                        key={f.key}
+                        type="button"
+                        className={`ec-filter-chip${statusFilter === f.key ? ' is-active' : ''}`}
+                        onClick={() => setStatusFilter(f.key)}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <Tooltip
+                    title={!isAdmin ? 'Chỉ Quản trị viên mới được phép tạo PO thủ công' : undefined}
+                  >
+                    <span>
+                      <Button
+                        type="primary"
+                        disabled={!isAdmin}
+                        onClick={() => {
+                          manualPoForm.resetFields()
+                          manualPoForm.setFieldsValue({
+                            supplier_id:
+                              suppliers.find((s) => !pausedSupplierIds.has(s.id))?.id ??
+                              suppliers[0]?.id,
+                            po_type: 'DRY_PACKAGING',
+                            expected_date: todayIso,
+                            unit: 'kg',
+                            ordered_qty: 10,
+                            unit_price: 50000,
+                          })
+                          setCreatePoModalOpen(true)
+                        }}
+                      >
+                        + Tạo PO thủ công
+                      </Button>
+                    </span>
+                  </Tooltip>
+                </div>
+
+                <div className="ec-split-pane">
+                  {/* Left: PO List */}
+                  <div className="ec-queue-list">
+                    {filteredPos.length === 0 ? (
+                      <div className="ec-card" style={{ padding: 24, textAlign: 'center' }}>
+                        <Empty
+                          image={Empty.PRESENTED_IMAGE_SIMPLE}
+                          description="Không có đơn mua hàng khớp bộ lọc"
+                        >
+                          {(statusFilter !== 'ALL' || Boolean(q)) && (
+                            <Button
+                              size="small"
+                              onClick={() => {
+                                setStatusFilter('ALL')
+                                clearSearch()
+                              }}
+                            >
+                              Xóa bộ lọc
+                            </Button>
+                          )}
+                        </Empty>
+                      </div>
+                    ) : (
+                      filteredPos.map((po) => {
+                        const totalVnd = po.items.reduce(
+                          (s, i) => s + i.ordered_qty * (i.unit_price ?? 0),
+                          0,
+                        )
+                        return (
+                          <article
+                            key={po.id}
+                            className={`ec-queue-item${activePo?.id === po.id ? ' is-selected' : ''}`}
+                            onClick={() => setSelectedPoId(po.id)}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: 8,
+                              }}
+                            >
+                              <strong className="tabular-nums">{po.po_code}</strong>
+                              <StatusChip status={po.status} />
+                            </div>
+                            <div style={{ fontSize: 13, fontWeight: 600 }}>{po.supplier_name}</div>
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                fontSize: 12,
+                              }}
+                            >
+                              <span className="ec-meta-text">
+                                {po.items.length} dòng hàng · {PO_TYPE_LABEL[po.po_type]}
+                              </span>
+                              <strong
+                                className="tabular-nums"
+                                style={{ color: 'var(--ec-primary)' }}
+                              >
+                                {formatVnd(totalVnd)}
+                              </strong>
+                            </div>
+                          </article>
+                        )
+                      })
+                    )}
+                  </div>
+
+                  {/* Right: PO Detail, Approve/Send/PDF & Batch Goods Receipt */}
+                  {activePo && (
+                    <section
+                      className="ec-card"
+                      style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16 }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-start',
+                          gap: 12,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <h2 className="ec-section-title tabular-nums">{activePo.po_code}</h2>
+                            <StatusChip status={activePo.status} />
+                            <StatusChip label={PO_TYPE_LABEL[activePo.po_type]} tone="neutral" />
+                          </div>
+                          <div className="ec-meta-text" style={{ marginTop: 4 }}>
+                            NCC: <strong>{activePo.supplier_name}</strong> ({activePo.supplier_email})
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          {activePo.status === 'DRAFT' && (
+                            <Tooltip
+                              title={
+                                !isAdmin ? 'Chỉ Quản trị viên mới được phép duyệt PO' : undefined
+                              }
+                            >
+                              <span>
+                                <Button
+                                  type="default"
+                                  disabled={!isAdmin}
+                                  loading={
+                                    approvePoMutation.isPending &&
+                                    approvePoMutation.variables === activePo.id
+                                  }
+                                  onClick={() => void handleApprovePo(activePo)}
+                                >
+                                  Duyệt PO (Admin)
+                                </Button>
+                              </span>
+                            </Tooltip>
+                          )}
+
+                          {activePo.status === 'APPROVED' && (
+                            <Tooltip
+                              title={
+                                !isWarehouse
+                                  ? 'Chỉ nhân viên Kho mới được xuất PDF và gửi PO tới NCC'
+                                  : undefined
+                              }
+                            >
+                              <span>
+                                <Button
+                                  type="default"
+                                  disabled={!isWarehouse}
+                                  loading={
+                                    sendPoMutation.isPending &&
+                                    sendPoMutation.variables === activePo.id
+                                  }
+                                  onClick={() => void handleSendPo(activePo)}
+                                >
+                                  Xuất PDF &amp; Gửi NCC
+                                </Button>
+                              </span>
+                            </Tooltip>
+                          )}
+
+                          {isPoSentOrReceived && (
+                            <Button type="default" onClick={() => setPdfPreviewPo(activePo)}>
+                              Xem / Tải PDF PO
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Goods Receipt Rows */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        <div style={{ fontSize: 13, fontWeight: 700 }}>
+                          Chi tiết dòng hàng &amp; Kiểm nhận theo lô
+                        </div>
+                        {activePo.items.map((item) => {
+                          const remaining = Math.max(
+                            0,
+                            Number((item.ordered_qty - item.received_qty_total).toFixed(3)),
+                          )
+                          return (
+                            <div
+                              key={item.id}
+                              style={{
+                                padding: 12,
+                                borderRadius: 12,
+                                border: '1px solid var(--ec-border)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 10,
+                              }}
+                            >
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: 8,
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                <div>
+                                  <strong>{item.ingredient_name}</strong>
+                                  <div className="ec-meta-text tabular-nums">
+                                    Đặt: {item.ordered_qty} {item.unit} · Đã nhập:{' '}
+                                    {item.received_qty_total} {item.unit}
+                                    {item.unit_price
+                                      ? ` · ${formatVnd(item.unit_price)}/${item.unit}`
+                                      : ''}
+                                  </div>
+                                </div>
+                                {activePo.status === 'CANCELLED' ? (
+                                  <StatusChip label="Đã hủy" tone="neutral" />
+                                ) : remaining > 0 ? (
+                                  <StatusChip
+                                    label={`Còn thiếu ${remaining} ${item.unit}`}
+                                    tone="orange"
+                                  />
+                                ) : (
+                                  <StatusChip label="Đã nhận đủ" tone="success" />
+                                )}
+                              </div>
+
+                              {(activePo.status === 'SENT' ||
+                                activePo.status === 'PARTIALLY_RECEIVED') &&
+                                remaining > 0 && (
+                                  <div className="ec-grid-3" style={{ gap: 10 }}>
+                                    <div>
+                                      <div className="ec-meta-text" style={{ marginBottom: 4 }}>
+                                        Mã lô
+                                      </div>
+                                      <Input
+                                        size="small"
+                                        disabled={!isWarehouse}
+                                        value={lotCodeMap[item.id] ?? item.default_lot_code}
+                                        onChange={(e) =>
+                                          setLotCodeMap((p) => ({
+                                            ...p,
+                                            [item.id]: e.target.value,
+                                          }))
+                                        }
+                                        placeholder="VD: LOT-BO-261128-B"
+                                      />
+                                    </div>
+                                    <div>
+                                      <div className="ec-meta-text" style={{ marginBottom: 4 }}>
+                                        SL nhận thêm (tối đa {remaining} {item.unit})
+                                      </div>
+                                      <InputNumber
+                                        size="small"
+                                        disabled={!isWarehouse}
+                                        min={0}
+                                        max={remaining}
+                                        step={0.5}
+                                        value={receiveQtyMap[item.id] ?? 0}
+                                        onChange={(v) =>
+                                          setReceiveQtyMap((p) => ({
+                                            ...p,
+                                            [item.id]: Number(v ?? 0),
+                                          }))
+                                        }
+                                        style={{ width: '100%' }}
+                                        addonAfter={item.unit}
+                                      />
+                                    </div>
+                                    <div>
+                                      <div className="ec-meta-text" style={{ marginBottom: 4 }}>
+                                        Hạn sử dụng
+                                      </div>
+                                      <Input
+                                        size="small"
+                                        type="date"
+                                        disabled={!isWarehouse}
+                                        min={todayIso}
+                                        value={expiryMap[item.id] ?? item.default_expiry_date}
+                                        onChange={(e) =>
+                                          setExpiryMap((p) => ({
+                                            ...p,
+                                            [item.id]: e.target.value,
+                                          }))
+                                        }
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+                            </div>
+                          )
+                        })}
+                      </div>
+
+                      {(activePo.status === 'SENT' ||
+                        activePo.status === 'PARTIALLY_RECEIVED') && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            gap: 10,
+                            justifyContent: 'flex-end',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <Tooltip
+                            title={
+                              !isWarehouse ? 'Chỉ nhân viên Kho mới được kiểm nhận nhập kho' : undefined
+                            }
+                          >
+                            <span>
+                              <Button
+                                type="default"
+                                disabled={!isWarehouse}
+                                loading={isPartialLoading}
+                                onClick={() => void handleReceive(true)}
+                              >
+                                Lưu nhập một phần
+                              </Button>
+                            </span>
+                          </Tooltip>
+                          <Tooltip
+                            title={
+                              !isWarehouse ? 'Chỉ nhân viên Kho mới được hoàn tất nhập kho' : undefined
+                            }
+                          >
+                            <span>
+                              <Button
+                                type="default"
+                                disabled={!isWarehouse}
+                                loading={isFullReceiveLoading}
+                                onClick={() => void handleReceive(false)}
+                              >
+                                Hoàn tất nhập kho
+                              </Button>
+                            </span>
+                          </Tooltip>
+                        </div>
+                      )}
+
+                      {/* Shortage Decision Card */}
+                      {activePo.status === 'PARTIALLY_RECEIVED' && poShortages.length > 0 && (
+                        <div className="ec-shortage-decision-box">
+                          <div style={{ fontSize: 14, fontWeight: 700, color: '#9A5B00' }}>
+                            Thiếu{' '}
+                            {poShortages
+                              .map(
+                                (s) =>
+                                  `${s.shortage_qty} ${s.unit} ${s.ingredient_name} (≈ ${s.approx_portions} suất)`,
+                              )
+                              .join(', ')}
+                          </div>
+                          {activePo.shortage_resolution ? (
+                            <StatusChip
+                              label={
+                                activePo.shortage_resolution === 'EMERGENCY_PO'
+                                  ? 'Đã tạo PO mua bù khẩn trong ngày X−2'
+                                  : 'Đã báo bếp/đóng gói ghi nhận thiếu hàng → mở hoàn tiền'
+                              }
+                              tone="brand"
+                            />
+                          ) : (
+                            <div className="ec-shortage-options-grid">
+                              <div className="ec-shortage-option-card">
+                                <strong>Phương án A — Mua bù khẩn ngày X−2</strong>
+                                <span className="ec-meta-text">
+                                  Tạo PO bổ sung cho đúng lượng thiếu hụt.
+                                </span>
+                                <Tooltip
+                                  title={
+                                    !isAdmin
+                                      ? 'Chỉ Quản trị viên mới được tạo PO mua bù khẩn'
+                                      : undefined
+                                  }
+                                >
+                                  <span>
+                                    <Button
+                                      type="default"
+                                      size="small"
+                                      disabled={!isAdmin}
+                                      loading={isEmergencyPoLoading}
+                                      onClick={() =>
+                                        void handleResolveShortage(activePo, 'EMERGENCY_PO')
+                                      }
+                                    >
+                                      Tạo PO mua bù khẩn
+                                    </Button>
+                                  </span>
+                                </Tooltip>
+                              </div>
+
+                              <div className="ec-shortage-option-card">
+                                <strong>Phương án B — Không mua bù kịp</strong>
+                                <span className="ec-meta-text">
+                                  Báo bếp ghi nhận thiếu hàng cho các suất ảnh hưởng để hoàn tiền.
+                                </span>
+                                <Tooltip
+                                  title={
+                                    !isAdmin && !isWarehouse
+                                      ? 'Bạn không có quyền thực hiện thao tác này'
+                                      : undefined
+                                  }
+                                >
+                                  <span>
+                                    <Button
+                                      type="default"
+                                      size="small"
+                                      disabled={!isAdmin && !isWarehouse}
+                                      loading={isShortageP6Loading}
+                                      onClick={() =>
+                                        void handleResolveShortage(activePo, 'SHORTAGE_P6')
+                                      }
+                                    >
+                                      Báo bếp &amp; chuyển hoàn tiền
+                                    </Button>
+                                  </span>
+                                </Tooltip>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </section>
+                  )}
+                </div>
+              </div>
+            ),
+          },
+          {
+            key: 'inventory',
+            label: `Tồn kho & Xuất FEFO (${lots.length} lô)`,
+            children: (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                <section className="ec-card" style={{ padding: 20 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: 14,
+                      flexWrap: 'wrap',
+                      gap: 8,
+                    }}
+                  >
+                    <h2 className="ec-section-title">
+                      Lô tồn kho FEFO (so chuẩn ngày giao {formatDateVn(deliveryDate)})
+                    </h2>
+                    <StatusChip
+                      label={`Khóa xuất lô HSD < ${formatDateVn(requiredMinExpiry)}`}
+                      tone="brand"
+                    />
+                  </div>
+                  <Table<InventoryLot>
+                    rowKey="id"
+                    columns={lotColumns}
+                    dataSource={filteredLots}
+                    pagination={false}
+                    size="middle"
+                    locale={{
+                      emptyText: (
+                        <Empty
+                          image={Empty.PRESENTED_IMAGE_SIMPLE}
+                          description="Không tìm thấy lô tồn kho phù hợp"
+                        >
+                          {Boolean(q) && (
+                            <Button size="small" onClick={clearSearch}>
+                              Xóa bộ lọc
+                            </Button>
+                          )}
+                        </Empty>
+                      ),
+                    }}
+                  />
+                </section>
+
+                <section className="ec-card" style={{ padding: 20 }}>
+                  <h2 className="ec-section-title" style={{ marginBottom: 14 }}>
+                    Sổ biến động kho gần nhất
+                  </h2>
+                  <Table<StockMovement>
+                    rowKey="id"
+                    columns={movementColumns}
+                    dataSource={movements}
+                    pagination={false}
+                    size="small"
+                  />
+                </section>
+              </div>
+            ),
+          },
+          {
+            key: 'suppliers',
+            label: `Nhà cung cấp (${suppliers.length})`,
+            children: (
+              <section className="ec-card" style={{ padding: 20 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: 14,
+                    flexWrap: 'wrap',
+                    gap: 8,
+                  }}
+                >
+                  <h2 className="ec-section-title">Danh mục nhà cung cấp nguyên liệu</h2>
+                  <Tooltip
+                    title={!isAdmin ? 'Chỉ Quản trị viên mới được thêm nhà cung cấp' : undefined}
+                  >
+                    <span>
+                      <Button
+                        type="primary"
+                        disabled={!isAdmin}
+                        onClick={() => openSupplierModal(null)}
+                      >
+                        + Thêm nhà cung cấp
+                      </Button>
+                    </span>
+                  </Tooltip>
+                </div>
+                <Table<Supplier>
+                  rowKey="id"
+                  columns={supplierColumns}
+                  dataSource={filteredSuppliers}
+                  pagination={false}
+                  size="middle"
+                  locale={{
+                    emptyText: (
+                      <Empty
+                        image={Empty.PRESENTED_IMAGE_SIMPLE}
+                        description="Không tìm thấy nhà cung cấp phù hợp"
+                      >
+                        {Boolean(q) && (
+                          <Button size="small" onClick={clearSearch}>
+                            Xóa bộ lọc
+                          </Button>
+                        )}
+                      </Empty>
+                    ),
+                  }}
+                />
+              </section>
+            ),
+          },
+        ]}
+      />
+
+      {/* Create Manual PO Modal */}
+      <Modal
+        title="Tạo đơn mua hàng (PO) thủ công"
+        open={createPoModalOpen}
+        onCancel={() => setCreatePoModalOpen(false)}
+        footer={null}
+        destroyOnClose
+      >
+        <Form<CreateManualPoPayload>
+          form={manualPoForm}
+          layout="vertical"
+          onFinish={(vals) => void handleCreateManualPo(vals)}
+          requiredMark={false}
+          style={{ marginTop: 12 }}
+        >
+          <Form.Item
+            name="supplier_id"
+            label="Nhà cung cấp"
+            rules={[{ required: true, message: 'Vui lòng chọn nhà cung cấp' }]}
+          >
+            <Select
+              options={suppliers
+                .filter((s) => !pausedSupplierIds.has(s.id))
+                .map((s) => ({ value: s.id, label: s.name }))}
+            />
+          </Form.Item>
+
+          <div className="ec-grid-2">
+            <Form.Item name="po_type" label="Loại hàng" rules={[{ required: true }]}>
+              <Select
+                options={[
+                  { value: 'FRESH', label: 'Tươi sống' },
+                  { value: 'DRY_PACKAGING', label: 'Đồ khô' },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item
+              name="expected_date"
+              label="Ngày dự kiến nhận"
+              rules={[{ required: true, message: 'Chọn ngày dự kiến nhận' }]}
+            >
+              <Input type="date" />
+            </Form.Item>
+          </div>
+
+          <Form.Item
+            name="ingredient_name"
+            label="Tên nguyên liệu / vật tư"
+            rules={[{ required: true, message: 'Nhập tên nguyên liệu' }]}
+          >
+            <Input placeholder="VD: Hộp bã mía 2 ngăn hoặc Gạo lứt tím" />
+          </Form.Item>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+            <Form.Item
+              name="ordered_qty"
+              label="Số lượng đặt"
+              rules={[{ required: true, message: 'Nhập số lượng' }]}
+            >
+              <InputNumber min={0.5} step={1} style={{ width: '100%' }} className="tabular-nums" />
+            </Form.Item>
+            <Form.Item name="unit" label="Đơn vị" rules={[{ required: true }]}>
+              <Input placeholder="kg / cái / thùng" />
+            </Form.Item>
+            <Form.Item name="unit_price" label="Đơn giá (VND)" rules={[{ required: true }]}>
+              <InputNumber min={0} step={5000} style={{ width: '100%' }} className="tabular-nums" />
+            </Form.Item>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button onClick={() => setCreatePoModalOpen(false)}>Hủy</Button>
+            <Button type="primary" htmlType="submit" loading={createManualPoMutation.isPending}>
+              Tạo đơn mua hàng
+            </Button>
+          </div>
+        </Form>
+      </Modal>
+
+      {/* PO PDF Preview Modal */}
+      <Modal
+        title={`Phiếu đơn mua hàng (PDF) · ${pdfPreviewPo?.po_code ?? ''}`}
+        open={Boolean(pdfPreviewPo)}
+        onCancel={() => setPdfPreviewPo(null)}
+        width={620}
+        footer={[
+          <Button key="close" onClick={() => setPdfPreviewPo(null)}>
+            Đóng
+          </Button>,
+          <Button
+            key="print"
+            type="primary"
+            onClick={() => {
+              window.print()
+              setPdfPreviewPo(null)
+            }}
+          >
+            In / Tải PDF PO
+          </Button>,
+        ]}
+      >
+        {pdfPreviewPo && (
+          <div
+            style={{
+              padding: 18,
+              borderRadius: 12,
+              border: '1px solid var(--ec-border)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+              marginTop: 8,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <div style={{ fontWeight: 800, color: 'var(--ec-primary)', fontSize: 16 }}>
+                  EATCLEAN CENTRAL KITCHEN · ĐƠN MUA HÀNG
+                </div>
+                <div className="ec-meta-text tabular-nums">
+                  Mã PO: <strong>{pdfPreviewPo.po_code}</strong> · Loại:{' '}
+                  {PO_TYPE_LABEL[pdfPreviewPo.po_type]}
+                </div>
+              </div>
+              <StatusChip status={pdfPreviewPo.status} />
+            </div>
+
+            <div style={{ fontSize: 13 }}>
+              <div>
+                Nhà cung cấp: <strong>{pdfPreviewPo.supplier_name}</strong>
+              </div>
+              <div className="ec-meta-text">
+                Email nhận PO: {pdfPreviewPo.supplier_email ?? '—'} · Dự kiến giao:{' '}
+                {pdfPreviewPo.expected_date ? formatDateVn(pdfPreviewPo.expected_date) : '—'}
+              </div>
+            </div>
+
+            <div
+              style={{
+                borderTop: '1px solid var(--ec-border)',
+                paddingTop: 10,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              {pdfPreviewPo.items.map((item) => (
+                <div
+                  key={item.id}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: 13,
+                  }}
+                >
+                  <span>
+                    {item.ingredient_name} ({item.ordered_qty} {item.unit})
+                  </span>
+                  <strong className="tabular-nums">
+                    {formatVnd(item.ordered_qty * (item.unit_price ?? 0))}
+                  </strong>
+                </div>
+              ))}
+            </div>
+
+            <div
+              style={{
+                borderTop: '1px dashed var(--ec-border)',
+                paddingTop: 10,
+                display: 'flex',
+                justifyContent: 'space-between',
+                fontSize: 15,
+              }}
+            >
+              <strong>Tổng giá trị đơn mua hàng</strong>
+              <strong className="tabular-nums" style={{ color: 'var(--ec-primary)' }}>
+                {formatVnd(
+                  pdfPreviewPo.items.reduce(
+                    (sum, i) => sum + i.ordered_qty * (i.unit_price ?? 0),
+                    0,
+                  ),
+                )}
+              </strong>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Issue FEFO Modal */}
+      <Modal
+        title={`Xuất kho FEFO cho bếp · ${issueLot?.lot_code ?? ''}`}
+        open={Boolean(issueLot)}
+        onCancel={() => setIssueLot(null)}
+        onOk={() => void handleIssueFefo()}
+        okText="Xác nhận xuất bếp"
+        cancelText="Hủy"
+        confirmLoading={issueFefoMutation.isPending}
+      >
+        {issueLot && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 8 }}>
+            <div className="ec-meta-text">
+              Nguyên liệu: <strong>{issueLot.ingredient_name}</strong> · Tồn hiện có:{' '}
+              <strong className="tabular-nums">
+                {issueLot.quantity_on_hand} {issueLot.unit}
+              </strong>{' '}
+              (HSD: {formatDateVn(issueLot.expiry_date)})
+            </div>
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
+                Gắn lệnh sản xuất bếp
+              </div>
+              <Select
+                value={issueBatchId}
+                onChange={setIssueBatchId}
+                options={BATCH_OPTIONS}
+                style={{ width: '100%' }}
+              />
+            </div>
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
+                Số lượng xuất ({issueLot.unit})
+              </div>
+              <InputNumber
+                min={0.1}
+                step={0.5}
+                value={issueQty}
+                onChange={(v) => setIssueQty(Number(v ?? 0))}
+                style={{ width: '100%' }}
+              />
+              {issueQty > issueLot.quantity_on_hand && (
+                <div style={{ color: 'var(--ec-danger)', fontSize: 12, marginTop: 4 }}>
+                  Vượt tồn kho hiện có ({issueLot.quantity_on_hand} {issueLot.unit}) — hệ thống sẽ
+                  chặn.
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Discard Lot Modal */}
+      <Modal
+        title={`Ghi nhận hủy lô · ${discardLot?.lot_code ?? ''}`}
+        open={Boolean(discardLot)}
+        onCancel={() => setDiscardLot(null)}
+        onOk={() => void handleDiscard()}
+        okText="Xác nhận hủy"
+        cancelText="Hủy"
+        okButtonProps={{ danger: true }}
+        confirmLoading={discardLotMutation.isPending}
+      >
+        {discardLot && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 8 }}>
+            <Select
+              value={discardReason}
+              onChange={(v) => setDiscardReason(v)}
+              options={[
+                { value: 'DISCARD_EXPIRED', label: 'Hủy do hết hạn sử dụng' },
+                { value: 'DISCARD_DAMAGED', label: 'Hủy do hư hỏng' },
+              ]}
+            />
+            <InputNumber
+              min={0.1}
+              max={discardLot.quantity_on_hand}
+              step={0.5}
+              value={discardQty}
+              onChange={(v) => setDiscardQty(Number(v ?? 0))}
+              style={{ width: '100%' }}
+              addonAfter={discardLot.unit}
+            />
+          </div>
+        )}
+      </Modal>
+
+      {/* Create / Edit Supplier Modal */}
+      <Modal
+        title={editingSupplier ? 'Chỉnh sửa nhà cung cấp' : 'Thêm nhà cung cấp mới'}
+        open={supplierModalOpen}
+        onCancel={() => setSupplierModalOpen(false)}
+        footer={null}
+        destroyOnClose
+      >
+        <Form<CreateSupplierPayload>
+          form={supplierForm}
+          layout="vertical"
+          onFinish={(vals) => void handleSaveSupplier(vals)}
+          requiredMark={false}
+          style={{ marginTop: 12 }}
+        >
+          <Form.Item
+            name="name"
+            label="Tên nhà cung cấp"
+            rules={[{ required: true, message: 'Vui lòng nhập tên nhà cung cấp' }]}
+          >
+            <Input placeholder="Công ty Thực phẩm Sạch..." />
+          </Form.Item>
+          <Form.Item name="email" label="Email nhận PO (PDF)">
+            <Input placeholder="sales@ncc.vn" />
+          </Form.Item>
+          <Form.Item name="phone" label="Số điện thoại">
+            <Input className="tabular-nums" placeholder="028 3888 9999" />
+          </Form.Item>
+          <Form.Item name="address" label="Địa chỉ">
+            <Input placeholder="Quận..., TP.HCM" />
+          </Form.Item>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button onClick={() => setSupplierModalOpen(false)}>Hủy</Button>
+            <Button type="primary" htmlType="submit" loading={upsertSupplierMutation.isPending}>
+              {editingSupplier ? 'Lưu thay đổi' : 'Lưu nhà cung cấp'}
+            </Button>
+          </div>
+        </Form>
+      </Modal>
+    </QueryStateBoundary>
+  )
+}

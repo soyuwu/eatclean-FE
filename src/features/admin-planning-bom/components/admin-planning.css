@@ -1,0 +1,61 @@
+/* =========================================================
+   F09 · ADMIN PLANNING & BOM (A5) — Operational Desktop
+   ========================================================= */
+.ec-timeline-4 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+.ec-timeline-step {
+  padding: 14px 16px;
+  border-radius: var(--ec-radius-lg);
+  border: 1px solid var(--ec-border);
+  background-color: var(--ec-surface-lowest);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ec-timeline-step.is-active {
+  border-color: var(--ec-primary);
+  background-color: var(--ec-primary-soft);
+  box-shadow: 0 0 0 1px rgba(0, 107, 44, 0.14);
+}
+
+.ec-timeline-step.is-done {
+  border-color: #b7dfc4;
+  background-color: #f6fbf8;
+}
+
+.ec-planning-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.ec-po-cards-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+@media (min-width: 768px) {
+  .ec-timeline-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ec-planning-kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .ec-po-cards-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  .ec-timeline-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

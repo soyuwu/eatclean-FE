@@ -1,0 +1,24 @@
+/* =========================================================
+   F12 · ADMIN DELIVERY DISPATCH (A8) — 4-Column KPI Grid
+   ========================================================= */
+.ec-dispatch-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (min-width: 960px) {
+  .ec-dispatch-stat-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.ec-dispatch-stat-card {
+  padding: 16px 18px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}

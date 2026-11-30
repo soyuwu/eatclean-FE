@@ -1,0 +1,34 @@
+/* =========================================================
+   F10 · ADMIN PROCUREMENT & INVENTORY (A6) — Operational
+   ========================================================= */
+.ec-shortage-decision-box {
+  padding: 16px;
+  border-radius: var(--ec-radius-lg);
+  background-color: #fffbeb;
+  border: 1px solid #f59e0b;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ec-shortage-options-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+.ec-shortage-option-card {
+  padding: 14px;
+  border-radius: 12px;
+  background-color: #ffffff;
+  border: 1px solid var(--ec-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (min-width: 768px) {
+  .ec-shortage-options-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
