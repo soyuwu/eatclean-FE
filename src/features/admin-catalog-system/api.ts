@@ -1,4 +1,4 @@
-import { ADMIN_STORAGE_KEYS } from '../../shared/admin/mockSync'
+import { ADMIN_STORAGE_KEYS, syncAdminUsersToAuthStorage } from '../../shared/admin/mockSync'
 import { apiRequest, isMockEnabled, mockDelay } from '../../shared/api/client'
 import type { RoleCode, UserStatus } from '../auth-account'
 import { MOCK_ROLES } from '../auth-account/mock'
@@ -85,6 +85,7 @@ export async function upsertAdminUser(payload: UpsertAdminUserPayload): Promise<
       target.role_name = MOCK_ROLES[payload.role_code].name
       target.status = payload.status
       saveMock(data)
+      syncAdminUsersToAuthStorage(data.users)
       return target
     }
 
@@ -99,6 +100,7 @@ export async function upsertAdminUser(payload: UpsertAdminUserPayload): Promise<
     }
     data.users.unshift(created)
     saveMock(data)
+    syncAdminUsersToAuthStorage(data.users)
     return created
   }
 
@@ -128,6 +130,7 @@ export async function updateUserRoleOrStatus(
       user.status = payload.status
     }
     saveMock(data)
+    syncAdminUsersToAuthStorage(data.users)
     return
   }
   await apiRequest<void>(`/admin/users/${user_id}`, { method: 'PATCH', body: payload })

@@ -48,45 +48,52 @@ export function buildSeedCatalogSystemData(): AdminCatalogSystemData {
     },
   ]
 
-  const monday = getMondayOfWeek(new Date())
+  const today = new Date()
+  const monday =
+    today.getDay() === 0 || today.getDay() === 6
+      ? getMondayOfWeek(addDays(today, today.getDay() === 6 ? 2 : 1))
+      : getMondayOfWeek(today)
   const weekdays = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu']
+  const formatShort = (d: Date) =>
+    `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`
 
-  const weeklyMenus: AdminWeeklyMenuItem[] = [0, 1, 2].map((wIdx) => {
+  const weekPrefixes = ['Tuần hiện tại', 'Tuần sau', 'Tuần +2', 'Tuần +3', 'Tuần +4 (Bản nháp)']
+
+  const weeklyMenus: AdminWeeklyMenuItem[] = [0, 1, 2, 3, 4].map((wIdx) => {
     const ws = addDays(monday, wIdx * 7)
     const wsIso = toIsoDate(ws)
+    const we = addDays(ws, 4)
     return {
       id: `wm-${wIdx + 1}`,
       week_start_date: wsIso,
-      week_label:
-        wIdx === 0
-          ? `Tuần này (${wsIso})`
-          : wIdx === 1
-            ? `Tuần sau (${wsIso})`
-            : `Tuần kế tiếp (${wsIso})`,
-      published_at: wIdx < 2 ? `${wsIso}T08:00:00+07:00` : null,
+      week_label: `${weekPrefixes[wIdx]} (${formatShort(ws)} – ${formatShort(we)})`,
+      published_at: wIdx < 4 ? `${wsIso}T08:00:00+07:00` : null,
       menu_items: [0, 1, 2, 3, 4].flatMap((dIdx) => {
-        const dIso = toIsoDate(addDays(ws, dIdx))
+        const dObj = addDays(ws, dIdx)
+        const dIso = toIsoDate(dObj)
+        const lunchIdx = (wIdx * 5 + dIdx) % 6
+        const dinnerIdx = (lunchIdx + 3) % 6
         return [
           {
             id: `mi-${wIdx}-${dIdx}-b`,
             menu_date: dIso,
-            weekday_label: weekdays[dIdx],
+            weekday_label: `${weekdays[dIdx]} · ${formatShort(dObj)}`,
             meal_slot: 'BREAKFAST' as const,
-            dish_id: dishes[dIdx % 2].id,
+            dish_id: dishes[(wIdx + dIdx) % 2].id,
           },
           {
             id: `mi-${wIdx}-${dIdx}-l`,
             menu_date: dIso,
-            weekday_label: weekdays[dIdx],
+            weekday_label: `${weekdays[dIdx]} · ${formatShort(dObj)}`,
             meal_slot: 'LUNCH' as const,
-            dish_id: wIdx === 2 && dIdx === 0 ? 'dish-no-recipe' : dishes[2 + (dIdx % 3)].id,
+            dish_id: wIdx === 4 && dIdx === 0 ? 'dish-no-recipe' : dishes[2 + lunchIdx].id,
           },
           {
             id: `mi-${wIdx}-${dIdx}-d`,
             menu_date: dIso,
-            weekday_label: weekdays[dIdx],
+            weekday_label: `${weekdays[dIdx]} · ${formatShort(dObj)}`,
             meal_slot: 'DINNER' as const,
-            dish_id: dishes[3 + (dIdx % 4)].id,
+            dish_id: dishes[2 + dinnerIdx].id,
           },
         ]
       }),

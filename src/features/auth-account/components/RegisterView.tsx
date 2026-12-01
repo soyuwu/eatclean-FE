@@ -1,5 +1,5 @@
 import { App as AntdApp, Button, Form, Input } from 'antd'
-import { Link, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { useRegister } from '../hooks'
 import type { RegisterRequest } from '../types'
 import './auth-account.css'
@@ -8,8 +8,24 @@ interface RegisterFormValues extends RegisterRequest {
   confirm_password: string
 }
 
+function getSafeCustomerReturnPath(state: unknown): string {
+  const raw = (state as { from?: unknown } | null)?.from
+  if (
+    typeof raw === 'string' &&
+    raw.startsWith('/') &&
+    !raw.startsWith('//') &&
+    !raw.startsWith('/admin') &&
+    raw !== '/login' &&
+    raw !== '/register'
+  ) {
+    return raw
+  }
+  return '/account'
+}
+
 export function RegisterView() {
   const [form] = Form.useForm<RegisterFormValues>()
+  const location = useLocation()
   const navigate = useNavigate()
   const { message } = AntdApp.useApp()
   const registerMutation = useRegister()
@@ -23,7 +39,7 @@ export function RegisterView() {
         password: values.password,
       })
       message.success(`Chào mừng ${session.user.full_name} đến với EATCLEAN`)
-      navigate('/account')
+      navigate(getSafeCustomerReturnPath(location.state), { replace: true })
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Đăng ký chưa thành công.'
       message.error(errorMessage)
@@ -87,7 +103,7 @@ export function RegisterView() {
           </h1>
           <p className="ec-meta-text" style={{ margin: 0, fontSize: 13 }}>
             Đã có tài khoản EATCLEAN?{' '}
-            <Link to="/login" style={{ fontWeight: 600 }}>
+            <Link to="/login" state={location.state} style={{ fontWeight: 600 }}>
               Đăng nhập
             </Link>
           </p>

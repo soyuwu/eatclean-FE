@@ -31,7 +31,7 @@ export function SupportRefundListSection() {
   const cases = casesQuery.data ?? []
 
   const [filter, setFilter] = useState<CaseFilter>('ALL')
-  const [accountTargetCaseId, setAccountTargetCaseId] = useState<string | null>(null)
+  const [editingCaseId, setEditingCaseId] = useState<string | null>(null)
   const [bankBin, setBankBin] = useState<string>('970436')
   const [accountNo, setAccountNo] = useState<string>('')
   const [accountName, setAccountName] = useState<string>('')
@@ -39,21 +39,6 @@ export function SupportRefundListSection() {
     supportCase: SupportCaseDetail
     refund: Refund
   } | null>(null)
-
-  const caseNeedingAccount = useMemo(() => {
-    if (accountTargetCaseId) {
-      return cases.find((c) => c.id === accountTargetCaseId) ?? null
-    }
-    return (
-      cases.find((c) => {
-        if (c.status !== 'OPEN') return false
-        const latestRefund = c.refunds[0]
-        const missingBank = !c.refund_account_no && c.estimated_refund_amount > 0
-        const failedRefund = latestRefund?.status === 'FAILED'
-        return missingBank || failedRefund
-      }) ?? null
-    )
-  }, [cases, accountTargetCaseId])
 
   const filteredCases = useMemo(() => {
     if (filter === 'ALL') return cases
@@ -65,23 +50,35 @@ export function SupportRefundListSection() {
     return banks.find((b) => b.bank_bin === bin)?.short_name ?? bin
   }
 
-  const handleSaveBankAccount = async () => {
-    if (!caseNeedingAccount) return
+  const openInlineBankForm = (item: SupportCaseDetail) => {
+    if (editingCaseId === item.id) {
+      setEditingCaseId(null)
+      return
+    }
+    setEditingCaseId(item.id)
+    setBankBin(item.refund_bank_bin ?? '970436')
+    setAccountNo(item.refund_account_no ?? '')
+    setAccountName(item.refund_account_name ?? '')
+  }
+
+  const handleSaveBankAccount = async (targetCase: SupportCaseDetail) => {
     if (!bankBin || !accountNo.trim() || !accountName.trim()) {
       message.warning('Vui lòng điền đủ ngân hàng, số tài khoản và tên chủ tài khoản.')
       return
     }
     try {
       await submitAccountMutation.mutateAsync({
-        support_case_id: caseNeedingAccount.id,
+        support_case_id: targetCase.id,
         refund_bank_bin: bankBin,
-        refund_account_no: accountNo,
-        refund_account_name: accountName,
+        refund_account_no: accountNo.trim(),
+        refund_account_name: accountName.trim().toUpperCase(),
       })
-      message.success('Đã lưu tài khoản nhận hoàn tiền! Yêu cầu đã chuyển CSKH duyệt.')
+      message.success(
+        `Đã lưu tài khoản nhận hoàn cho đơn ${targetCase.order_code}! Yêu cầu đã chuyển CSKH duyệt.`,
+      )
       setAccountNo('')
       setAccountName('')
-      setAccountTargetCaseId(null)
+      setEditingCaseId(null)
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không thể lưu tài khoản')
     }
@@ -103,71 +100,6 @@ export function SupportRefundListSection() {
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-        {/* Action Banner for Missing / Failed Bank Account (Figma C7 Top Card) */}
-        {caseNeedingAccount && (
-          <section className="ec-refund-action-banner">
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-                flexWrap: 'wrap',
-              }}
-            >
-              <span style={{ fontSize: 15, fontWeight: 700, color: '#9A5B00' }}>
-                Cần nhập tài khoản để hoàn{' '}
-                <span className="tabular-nums">
-                  {formatVnd(caseNeedingAccount.estimated_refund_amount)}
-                </span>
-              </span>
-              <StatusChip
-                label={caseNeedingAccount.case_code}
-                tone="orange"
-              />
-            </div>
-
-            <p style={{ margin: 0, fontSize: 13, color: 'var(--ec-text-variant)' }}>
-              {caseNeedingAccount.refunds[0]?.status === 'FAILED'
-                ? `Lệnh chi trước đó thất bại: ${caseNeedingAccount.refunds[0].failure_reason}`
-                : `${CASE_TYPE_LABEL[caseNeedingAccount.case_type]} (${caseNeedingAccount.delivery_code ?? caseNeedingAccount.order_code}). Nhập tài khoản ngân hàng để hệ thống tạo lệnh chi hoàn tiền.`}
-            </p>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <Select
-                size="large"
-                value={bankBin}
-                onChange={(val: string) => setBankBin(val)}
-                options={banks.map((b) => ({ value: b.bank_bin, label: b.label }))}
-                placeholder="Chọn ngân hàng"
-              />
-              <div className="ec-grid-2">
-                <Input
-                  size="large"
-                  className="tabular-nums"
-                  value={accountNo}
-                  onChange={(e) => setAccountNo(e.target.value)}
-                  placeholder="Số tài khoản ngân hàng"
-                />
-                <Input
-                  size="large"
-                  value={accountName}
-                  onChange={(e) => setAccountName(e.target.value.toUpperCase())}
-                  placeholder="TÊN CHỦ TÀI KHOẢN (KHÔNG DẤU)"
-                />
-              </div>
-              <Button
-                type="primary"
-                size="large"
-                loading={submitAccountMutation.isPending}
-                onClick={() => void handleSaveBankAccount()}
-              >
-                Lưu tài khoản nhận hoàn
-              </Button>
-            </div>
-          </section>
-        )}
-
         {/* Filter Chips */}
         <div className="ec-filter-row" role="tablist" aria-label="Lọc yêu cầu hỗ trợ">
           {(
@@ -191,7 +123,7 @@ export function SupportRefundListSection() {
           ))}
         </div>
 
-        {/* Support Case & Refund Progress Cards */}
+        {/* Support Case & Refund Progress Cards (Per-Order Bank Account Update Inside Each Card) */}
         {filteredCases.length === 0 ? (
           <div className="ec-support-card" style={{ padding: '32px 20px', textAlign: 'center' }}>
             <Empty
@@ -210,163 +142,236 @@ export function SupportRefundListSection() {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             {filteredCases.map((item) => {
-            const latestRefund = item.refunds[0] ?? null
-            const refundStatus = latestRefund?.status ?? null
+              const latestRefund = item.refunds[0] ?? null
+              const refundStatus = latestRefund?.status ?? null
+              const needsBankAccount =
+                item.status === 'OPEN' &&
+                ((!item.refund_account_no && item.estimated_refund_amount > 0) ||
+                  latestRefund?.status === 'FAILED')
+              const isEditingThisCase = editingCaseId === item.id
 
-            return (
-              <article key={item.id} className="ec-support-card">
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 15, fontWeight: 700 }}>
-                      {CASE_TYPE_LABEL[item.case_type]}
-                    </span>
-                    <span className="ec-meta-text tabular-nums">{item.case_code}</span>
-                  </div>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <StatusChip status={item.status} />
-                    {refundStatus && <StatusChip status={refundStatus} />}
-                  </div>
-                </div>
-
-                <div className="ec-meta-text tabular-nums">
-                  Đơn <strong>{item.order_code}</strong>
-                  {item.delivery_code ? ` · Lần giao ${item.delivery_code}` : ''} · Tạo lúc{' '}
-                  {formatDateTimeVn(item.created_at)}
-                </div>
-
-                <p style={{ margin: 0, fontSize: 13, color: 'var(--ec-text-variant)' }}>
-                  {item.description}
-                </p>
-
-                {/* Refund Summary Row */}
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    flexWrap: 'wrap',
-                    paddingTop: 10,
-                    borderTop: '1px solid var(--ec-storefront-border)',
-                  }}
-                >
-                  <div>
-                    <div className="ec-meta-text">Số tiền hoàn</div>
-                    <div
-                      className="tabular-nums"
-                      style={{ fontSize: 18, fontWeight: 700, color: 'var(--ec-primary)' }}
-                    >
-                      {formatVnd(latestRefund?.amount ?? item.estimated_refund_amount)}
+              return (
+                <article key={item.id} className="ec-support-card">
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 15, fontWeight: 700 }}>
+                        {CASE_TYPE_LABEL[item.case_type]}
+                      </span>
+                      <span className="ec-meta-text tabular-nums">{item.case_code}</span>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <StatusChip status={item.status} />
+                      {refundStatus && <StatusChip status={refundStatus} />}
                     </div>
                   </div>
 
-                  {item.refund_account_no ? (
-                    <div style={{ textAlign: 'right' }}>
-                      <div className="ec-meta-text">Tài khoản nhận hoàn (đã che)</div>
-                      <div className="tabular-nums" style={{ fontSize: 13, fontWeight: 600 }}>
-                        {bankNameByBin(item.refund_bank_bin)} ·{' '}
-                        {maskAccountNumber(item.refund_account_no)}
+                  <div className="ec-meta-text tabular-nums">
+                    Đơn <strong>{item.order_code}</strong>
+                    {item.delivery_code ? ` · Lần giao ${item.delivery_code}` : ''} · Tạo lúc{' '}
+                    {formatDateTimeVn(item.created_at)}
+                  </div>
+
+                  <p style={{ margin: 0, fontSize: 13, color: 'var(--ec-text-variant)' }}>
+                    {item.description}
+                  </p>
+
+                  {/* Refund Summary & Per-Case Bank Account Row */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                      paddingTop: 10,
+                      borderTop: '1px solid var(--ec-storefront-border)',
+                    }}
+                  >
+                    <div>
+                      <div className="ec-meta-text">Số tiền hoàn</div>
+                      <div
+                        className="tabular-nums"
+                        style={{ fontSize: 18, fontWeight: 700, color: 'var(--ec-primary)' }}
+                      >
+                        {formatVnd(latestRefund?.amount ?? item.estimated_refund_amount)}
                       </div>
                     </div>
-                  ) : (
-                    <StatusChip label="Chưa có tài khoản nhận hoàn" tone="warning" />
-                  )}
-                </div>
 
-                {/* Progress Timeline (PENDING -> PROCESSING -> SUCCEEDED / FAILED) */}
-                {latestRefund && (
-                  <div className="ec-refund-timeline">
-                    <div className="ec-refund-step">
-                      <span className="ec-refund-dot is-done" />
-                      <span>
-                        Đã tạo mã hoàn tiền{' '}
-                        <strong className="tabular-nums">{latestRefund.refund_code}</strong>
-                      </span>
-                    </div>
-                    <div className="ec-refund-step">
-                      <span
-                        className={`ec-refund-dot ${
-                          latestRefund.approved_at
-                            ? 'is-done'
-                            : refundStatus === 'PENDING'
-                              ? 'is-active'
-                              : ''
-                        }`}
-                      />
-                      <span>
-                        {latestRefund.approved_at
-                          ? 'CSKH đã duyệt hoàn tiền'
-                          : 'Đang chờ CSKH xác minh & duyệt (trong vòng 48 giờ)'}
-                      </span>
-                    </div>
-                    <div className="ec-refund-step">
-                      <span
-                        className={`ec-refund-dot ${
-                          refundStatus === 'SUCCEEDED'
-                            ? 'is-done'
-                            : refundStatus === 'PROCESSING'
-                              ? 'is-active'
-                              : refundStatus === 'FAILED'
-                                ? 'is-failed'
-                                : ''
-                        }`}
-                      />
-                      <span>
-                        {refundStatus === 'SUCCEEDED'
-                          ? `Đã chuyển khoản thành công (${formatDateTimeVn(latestRefund.refunded_at ?? latestRefund.created_at)})`
-                          : refundStatus === 'PROCESSING'
-                            ? 'Đang chuyển khoản hoàn tiền về ngân hàng của bạn'
-                            : refundStatus === 'FAILED'
-                              ? `Chuyển khoản thất bại: ${latestRefund.failure_reason ?? 'Sai thông tin tài khoản'}`
-                              : refundStatus === 'CANCELLED'
-                                ? 'Yêu cầu hoàn tiền đã bị từ chối'
-                                : 'Chờ thực hiện lệnh chuyển khoản'}
-                      </span>
-                    </div>
+                    {item.refund_account_no ? (
+                      <div style={{ textAlign: 'right' }}>
+                        <div className="ec-meta-text">Tài khoản nhận hoàn (đã che)</div>
+                        <div className="tabular-nums" style={{ fontSize: 13, fontWeight: 600 }}>
+                          {bankNameByBin(item.refund_bank_bin)} ·{' '}
+                          {maskAccountNumber(item.refund_account_no)}
+                        </div>
+                      </div>
+                    ) : (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          flexWrap: 'wrap',
+                          justifyContent: 'flex-end',
+                        }}
+                      >
+                        <StatusChip label="Chưa cập nhật tài khoản" tone="warning" />
+                        {needsBankAccount && (
+                          <Button
+                            size="small"
+                            type={isEditingThisCase ? 'default' : 'primary'}
+                            onClick={() => openInlineBankForm(item)}
+                          >
+                            {isEditingThisCase ? 'Đóng biểu mẫu' : 'Cập nhật tài khoản hoàn'}
+                          </Button>
+                        )}
+                      </div>
+                    )}
                   </div>
-                )}
 
-                {/* Action Footer */}
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {latestRefund?.status === 'SUCCEEDED' && (
-                    <Button
-                      size="small"
-                      type="default"
-                      onClick={() => setReceiptModal({ supportCase: item, refund: latestRefund })}
+                  {/* Inline Bank Account Form Scoped Strictly to This Order/Case */}
+                  {needsBankAccount && isEditingThisCase && (
+                    <div
+                      className="ec-refund-action-banner"
+                      style={{ marginTop: 4, padding: 14, gap: 10 }}
                     >
-                      Xem biên lai hoàn tiền
-                    </Button>
+                      <div style={{ fontSize: 13.5, fontWeight: 700, color: '#9A5B00' }}>
+                        {latestRefund?.status === 'FAILED'
+                          ? `Cập nhật lại tài khoản nhận hoàn cho đơn ${item.order_code}`
+                          : `Nhập tài khoản nhận hoàn ${formatVnd(item.estimated_refund_amount)} cho đơn ${item.order_code}`}
+                      </div>
+                      {latestRefund?.status === 'FAILED' && latestRefund.failure_reason && (
+                        <div style={{ fontSize: 12.5, color: 'var(--ec-danger)' }}>
+                          Lý do thất bại trước đó: {latestRefund.failure_reason}
+                        </div>
+                      )}
+                      <Select
+                        size="large"
+                        value={bankBin}
+                        onChange={(val: string) => setBankBin(val)}
+                        options={banks.map((b) => ({ value: b.bank_bin, label: b.label }))}
+                        placeholder="Chọn ngân hàng"
+                      />
+                      <div className="ec-grid-2">
+                        <Input
+                          size="large"
+                          className="tabular-nums"
+                          value={accountNo}
+                          onChange={(e) => setAccountNo(e.target.value)}
+                          placeholder="Số tài khoản ngân hàng"
+                        />
+                        <Input
+                          size="large"
+                          value={accountName}
+                          onChange={(e) => setAccountName(e.target.value.toUpperCase())}
+                          placeholder="TÊN CHỦ TÀI KHOẢN (KHÔNG DẤU)"
+                        />
+                      </div>
+                      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                        <Button onClick={() => setEditingCaseId(null)}>Hủy</Button>
+                        <Button
+                          type="primary"
+                          loading={submitAccountMutation.isPending}
+                          onClick={() => void handleSaveBankAccount(item)}
+                        >
+                          Lưu tài khoản nhận hoàn
+                        </Button>
+                      </div>
+                    </div>
                   )}
 
-                  {(latestRefund?.status === 'FAILED' ||
-                    (!item.refund_account_no && item.status === 'OPEN')) && (
-                    <Button
-                      size="small"
-                      type="default"
-                      onClick={() => {
-                        setAccountTargetCaseId(item.id)
-                        setBankBin(item.refund_bank_bin ?? '970436')
-                        setAccountName(item.refund_account_name ?? '')
-                        window.scrollTo({ top: 0, behavior: 'smooth' })
-                      }}
-                    >
-                      {latestRefund?.status === 'FAILED'
-                        ? 'Nhập lại tài khoản nhận hoàn'
-                        : 'Nhập tài khoản nhận hoàn'}
-                    </Button>
+                  {/* Progress Timeline (PENDING -> PROCESSING -> SUCCEEDED / FAILED) */}
+                  {latestRefund && (
+                    <div className="ec-refund-timeline">
+                      <div className="ec-refund-step">
+                        <span className="ec-refund-dot is-done" />
+                        <span>
+                          Đã tạo mã hoàn tiền{' '}
+                          <strong className="tabular-nums">{latestRefund.refund_code}</strong>
+                        </span>
+                      </div>
+                      <div className="ec-refund-step">
+                        <span
+                          className={`ec-refund-dot ${
+                            latestRefund.approved_at
+                              ? 'is-done'
+                              : refundStatus === 'PENDING'
+                                ? 'is-active'
+                                : ''
+                          }`}
+                        />
+                        <span>
+                          {latestRefund.approved_at
+                            ? 'CSKH đã duyệt hoàn tiền'
+                            : 'Đang chờ CSKH xác minh & duyệt (trong vòng 48 giờ)'}
+                        </span>
+                      </div>
+                      <div className="ec-refund-step">
+                        <span
+                          className={`ec-refund-dot ${
+                            refundStatus === 'SUCCEEDED'
+                              ? 'is-done'
+                              : refundStatus === 'PROCESSING'
+                                ? 'is-active'
+                                : refundStatus === 'FAILED'
+                                  ? 'is-failed'
+                                  : ''
+                          }`}
+                        />
+                        <span>
+                          {refundStatus === 'SUCCEEDED'
+                            ? `Đã chuyển khoản thành công (${formatDateTimeVn(latestRefund.refunded_at ?? latestRefund.created_at)})`
+                            : refundStatus === 'PROCESSING'
+                              ? 'Đang chuyển khoản hoàn tiền về ngân hàng của bạn'
+                              : refundStatus === 'FAILED'
+                                ? `Chuyển khoản thất bại: ${latestRefund.failure_reason ?? 'Sai thông tin tài khoản'}`
+                                : refundStatus === 'CANCELLED'
+                                  ? 'Yêu cầu hoàn tiền đã bị từ chối'
+                                  : 'Chờ thực hiện lệnh chuyển khoản'}
+                        </span>
+                      </div>
+                    </div>
                   )}
-                </div>
-              </article>
-            )
-          })}
+
+                  {/* Action Footer */}
+                  {(latestRefund?.status === 'SUCCEEDED' || latestRefund?.status === 'FAILED') && (
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      {latestRefund.status === 'SUCCEEDED' && (
+                        <Button
+                          size="small"
+                          type="default"
+                          onClick={() =>
+                            setReceiptModal({ supportCase: item, refund: latestRefund })
+                          }
+                        >
+                          Xem biên lai hoàn tiền
+                        </Button>
+                      )}
+
+                      {latestRefund.status === 'FAILED' && item.status === 'OPEN' && (
+                        <Button
+                          size="small"
+                          type={isEditingThisCase ? 'default' : 'primary'}
+                          onClick={() => openInlineBankForm(item)}
+                        >
+                          {isEditingThisCase
+                            ? 'Đóng biểu mẫu'
+                            : 'Cập nhật lại tài khoản nhận hoàn'}
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </article>
+              )
+            })}
           </div>
         )}
 
@@ -393,7 +398,10 @@ export function SupportRefundListSection() {
               </div>
               <div className="ec-summary-row">
                 <span className="ec-meta-text">Số tiền đã chi</span>
-                <strong className="tabular-nums" style={{ color: 'var(--ec-primary)', fontSize: 16 }}>
+                <strong
+                  className="tabular-nums"
+                  style={{ color: 'var(--ec-primary)', fontSize: 16 }}
+                >
                   {formatVnd(receiptModal.refund.amount)}
                 </strong>
               </div>

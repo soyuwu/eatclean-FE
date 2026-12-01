@@ -1,3 +1,10 @@
+import {
+  STOREFRONT_STORAGE_KEYS,
+  getCurrentMockSession,
+  getCustomerProfileIdForUser,
+  syncCustomerCancelToAdmin,
+  syncCustomerOrderDatesToAdmin,
+} from '../../shared/admin/mockSync'
 import { apiRequest, isMockEnabled, mockDelay } from '../../shared/api/client'
 import type { CheckoutOrderRecord } from '../cart-checkout'
 import { buildSeedSupportCases } from '../customer-support/mock'
@@ -15,9 +22,22 @@ import type {
   UpdateDeliveryScheduleRequest,
 } from './types'
 
-const MY_ORDERS_STORAGE_KEY = 'eatclean_mock_my_orders_v2'
-const CHECKOUT_ORDERS_STORAGE_KEY = 'eatclean_mock_orders_v1'
-const SUPPORT_CASES_STORAGE_KEY = 'eatclean_mock_support_cases_v2'
+const MY_ORDERS_STORAGE_KEY = STOREFRONT_STORAGE_KEYS.myOrders
+const CHECKOUT_ORDERS_STORAGE_KEY = STOREFRONT_STORAGE_KEYS.checkoutOrders
+const SUPPORT_CASES_STORAGE_KEY = STOREFRONT_STORAGE_KEYS.supportCases
+
+export interface CancelMyOrderOptions {
+  reason?: string
+  refund_bank_bin?: string
+  refund_account_no?: string
+  refund_account_name?: string
+}
+
+function getActiveCustomerProfileId(): string | null {
+  const session = getCurrentMockSession()
+  if (!session) return null
+  return getCustomerProfileIdForUser(session.user.id)
+}
 
 function readOpenComplaintDeliveryIds(): Set<string> {
   try {
@@ -101,17 +121,23 @@ function loadMergedMockOrders(): CustomerOrderDetail[] {
     const freshCheckout = checkoutByCode.get(existing.order.order_code)
     if (!freshCheckout) return existing
 
-    // Sync latest payment & order status from checkout, while preserving schedule edits/reviews after confirmation
-    const useFreshDeliveries = existing.order.status === 'PLACED'
+    // Sync latest payment & order status from checkout only while still PLACED (or newly CANCELLED),
+    // never overwriting operational status progressions (IN_FULFILLMENT / COMPLETED) backward to CONFIRMED
+    const isStillPlaced = existing.order.status === 'PLACED'
+    const nextOrder = isStillPlaced
+      ? freshCheckout.order
+      : freshCheckout.order.status === 'CANCELLED'
+        ? { ...existing.order, status: 'CANCELLED' as const }
+        : existing.order
     return {
       ...existing,
-      order: freshCheckout.order,
+      order: nextOrder,
       total_paid_amount: freshCheckout.total_paid_amount,
       payment: freshCheckout.payment,
       deliveries: existing.deliveries.map((del, idx) => {
         const freshDel = freshCheckout.deliveries[idx]
         if (!freshDel) return del
-        return useFreshDeliveries
+        return isStillPlaced
           ? {
               ...del,
               delivery_date: freshDel.delivery_date,
@@ -212,13 +238,22 @@ export function getOrderCancelEligibility(
   return { canCancel: true, reason: null }
 }
 
-export async function cancelMyOrder(orderCode: string): Promise<CustomerOrderDetail> {
+export async function cancelMyOrder(
+  orderCode: string,
+  options?: CancelMyOrderOptions,
+): Promise<CustomerOrderDetail> {
   if (isMockEnabled()) {
     await mockDelay(260)
+    const profileId = getActiveCustomerProfileId()
+    if (!profileId) {
+      throw new Error('Vui lòng đăng nhập để hủy đơn hàng.')
+    }
     const all = loadMergedMockOrders()
-    const target = all.find((o) => o.order.order_code === orderCode)
+    const target = all.find(
+      (o) => o.order.order_code === orderCode && o.order.customer_profile_id === profileId,
+    )
     if (!target) {
-      throw new Error('Không tìm thấy đơn hàng.')
+      throw new Error('Không tìm thấy đơn hàng thuộc tài khoản của bạn.')
     }
     const check = getOrderCancelEligibility(target)
     if (!check.canCancel) {
@@ -237,18 +272,22 @@ export async function cancelMyOrder(orderCode: string): Promise<CustomerOrderDet
     }
     const nextAll = all.map((o) => (o.order.order_code === orderCode ? updated : o))
     persistMockOrders(nextAll)
+    syncCustomerCancelToAdmin(updated, options)
     return updated
   }
 
   return apiRequest<CustomerOrderDetail>(`/orders/${encodeURIComponent(orderCode)}/cancel`, {
     method: 'POST',
+    body: options,
   })
 }
 
 export async function getMyOrders(signal?: AbortSignal): Promise<CustomerOrderDetail[]> {
   if (isMockEnabled()) {
     await mockDelay(250, signal)
-    return loadMergedMockOrders()
+    const profileId = getActiveCustomerProfileId()
+    if (!profileId) return []
+    return loadMergedMockOrders().filter((o) => o.order.customer_profile_id === profileId)
   }
   return apiRequest<CustomerOrderDetail[]>('/orders/me', { signal })
 }
@@ -259,8 +298,14 @@ export async function getOrderDetail(
 ): Promise<CustomerOrderDetail | null> {
   if (isMockEnabled()) {
     await mockDelay(200, signal)
+    const profileId = getActiveCustomerProfileId()
+    if (!profileId) return null
     const all = loadMergedMockOrders()
-    return all.find((o) => o.order.order_code === orderCode) ?? null
+    return (
+      all.find(
+        (o) => o.order.order_code === orderCode && o.order.customer_profile_id === profileId,
+      ) ?? null
+    )
   }
   return apiRequest<CustomerOrderDetail>(`/orders/${encodeURIComponent(orderCode)}`, { signal })
 }
@@ -270,8 +315,15 @@ export async function updateOrderDeliveryDates(
 ): Promise<CustomerOrderDetail> {
   if (isMockEnabled()) {
     await mockDelay(250)
+    const profileId = getActiveCustomerProfileId()
+    if (!profileId) {
+      throw new Error('Vui lòng đăng nhập để thay đổi lịch giao hàng.')
+    }
     const all = loadMergedMockOrders()
-    const target = all.find((o) => o.order.order_code === payload.order_code)
+    const target = all.find(
+      (o) =>
+        o.order.order_code === payload.order_code && o.order.customer_profile_id === profileId,
+    )
     if (!target) {
       throw new Error('Không tìm thấy đơn hàng.')
     }
@@ -288,7 +340,7 @@ export async function updateOrderDeliveryDates(
     const newSchedule = buildFiveDaySchedule(payload.start_delivery_date, catalogMenus)
     if (newSchedule.some((day) => !day.is_menu_published)) {
       throw new Error(
-        'Lịch 5 ngày giao mới có ngày thuộc tuần chưa công bố thực đơn. Vui lòng chọn ngày trong phạm vi 3 tuần đang mở.',
+        'Lịch 5 ngày giao mới có ngày thuộc tuần chưa công bố thực đơn. Vui lòng chọn ngày trong phạm vi các tuần đang mở.',
       )
     }
     const updated: CustomerOrderDetail = {
@@ -303,6 +355,7 @@ export async function updateOrderDeliveryDates(
       o.order.order_code === payload.order_code ? updated : o,
     )
     persistMockOrders(nextAll)
+    syncCustomerOrderDatesToAdmin(updated)
     return updated
   }
 
@@ -318,11 +371,15 @@ export async function updateOrderDeliveryDates(
 export async function submitDeliveryReview(payload: SubmitReviewRequest): Promise<Review> {
   if (isMockEnabled()) {
     await mockDelay(250)
+    const profileId = getActiveCustomerProfileId()
+    if (!profileId) {
+      throw new Error('Vui lòng đăng nhập để gửi đánh giá.')
+    }
     const all = loadMergedMockOrders()
     const newReview: Review = {
       id: `01937407-0000-7000-8000-${Date.now().toString().slice(-12)}`,
       order_delivery_id: payload.order_delivery_id,
-      customer_profile_id: '01937003-0000-7000-8000-000000000001',
+      customer_profile_id: profileId,
       rating: payload.rating,
       comment: payload.comment.trim() || null,
       created_at: new Date().toISOString(),

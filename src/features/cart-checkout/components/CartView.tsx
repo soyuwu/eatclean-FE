@@ -10,7 +10,7 @@ import {
 } from 'antd'
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { OrderStepProgress, QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import {
   formatDateVn,
@@ -18,7 +18,7 @@ import {
   formatMacroSummary,
   formatVnd,
 } from '../../../shared/utils/format'
-import { useAccountOverview } from '../../auth-account'
+import { useAccountOverview, useAuthSession } from '../../auth-account'
 import {
   buildFiveDaySchedule,
   getMinSelectableDeliveryDate,
@@ -109,11 +109,14 @@ function buildDefaultEntries(
 
 export function CartView() {
   const [searchParams] = useSearchParams()
+  const location = useLocation()
   const navigate = useNavigate()
   const { message } = AntdApp.useApp()
 
   const savedDraft = useSavedPlanDraft()
   const { now, remainingText: remainingCountdown } = useMidnightCountdown()
+  const sessionQuery = useAuthSession()
+  const session = sessionQuery.data ?? null
   const accountQuery = useAccountOverview()
   const catalogQuery = useMealCatalog()
   const addOnsQuery = useAddOnProducts()
@@ -374,7 +377,14 @@ export function CartView() {
     message.info(`Đã cập nhật lịch 5 ngày giao từ ${date.format('DD/MM/YYYY')}`)
   }
 
+  const currentReturnPath = `${location.pathname}${location.search}`
+
   const handlePlaceOrder = async () => {
+    if (!session) {
+      message.info('Vui lòng đăng nhập tài khoản để hoàn tất đặt đơn và theo dõi lịch giao 5 ngày.')
+      navigate('/login', { state: { from: currentReturnPath } })
+      return
+    }
     if (checkoutBlockReason || !activePackage) {
       message.warning(checkoutBlockReason ?? 'Vui lòng kiểm tra lại giỏ hàng')
       return
@@ -918,32 +928,59 @@ export function CartView() {
                   </div>
                 )}
 
-                {checkoutBlockReason && (
+                {!sessionQuery.isLoading && !session ? (
                   <div
                     style={{
-                      padding: '8px 12px',
+                      padding: '10px 12px',
                       borderRadius: 10,
                       backgroundColor: 'var(--ec-warning-soft)',
                       color: '#9A5B00',
-                      fontSize: 12,
+                      fontSize: 12.5,
                       fontWeight: 600,
                     }}
                   >
-                    {checkoutBlockReason}
+                    Vui lòng đăng nhập tài khoản khách hàng trước khi tạo đơn để theo dõi lịch giao 5
+                    ngày và hỗ trợ hoàn tiền.
                   </div>
+                ) : (
+                  checkoutBlockReason && (
+                    <div
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: 10,
+                        backgroundColor: 'var(--ec-warning-soft)',
+                        color: '#9A5B00',
+                        fontSize: 12,
+                        fontWeight: 600,
+                      }}
+                    >
+                      {checkoutBlockReason}
+                    </div>
+                  )
                 )}
 
                 <div className="ec-desktop-checkout-cta">
-                  <Button
-                    type="primary"
-                    size="large"
-                    block
-                    disabled={Boolean(checkoutBlockReason)}
-                    loading={createOrderMutation.isPending}
-                    onClick={() => void handlePlaceOrder()}
-                  >
-                    Xác nhận &amp; Thanh toán VietQR
-                  </Button>
+                  {!sessionQuery.isLoading && !session ? (
+                    <Button
+                      type="primary"
+                      size="large"
+                      block
+                      onClick={() => navigate('/login', { state: { from: currentReturnPath } })}
+                    >
+                      Đăng nhập để đặt đơn &amp; Thanh toán
+                    </Button>
+                  ) : (
+                    <Button
+                      type="primary"
+                      size="large"
+                      block
+                      disabled={sessionQuery.isLoading || Boolean(checkoutBlockReason)}
+                      loading={createOrderMutation.isPending}
+                      onClick={() => void handlePlaceOrder()}
+                    >
+                      Xác nhận &amp; Thanh toán VietQR
+                    </Button>
+                  )}
                 </div>
 
                 <p className="ec-meta-text" style={{ margin: 0, textAlign: 'center' }}>
@@ -957,7 +994,11 @@ export function CartView() {
           <div className="ec-mobile-sticky-checkout">
             <div>
               <div className="ec-meta-text">
-                {checkoutBlockReason ? (
+                {!sessionQuery.isLoading && !session ? (
+                  <span style={{ color: '#9A5B00', fontWeight: 600 }}>
+                    Cần đăng nhập để đặt đơn &amp; thanh toán
+                  </span>
+                ) : checkoutBlockReason ? (
                   <span style={{ color: 'var(--ec-danger)' }}>{checkoutBlockReason}</span>
                 ) : (
                   `Đủ ${filledMealsCount}/${requiredMealsCount} suất · Đã gồm phí giao 5 ngày`
@@ -971,15 +1012,25 @@ export function CartView() {
               </div>
             </div>
 
-            <Button
-              type="primary"
-              size="large"
-              disabled={Boolean(checkoutBlockReason)}
-              loading={createOrderMutation.isPending}
-              onClick={() => void handlePlaceOrder()}
-            >
-              Thanh toán
-            </Button>
+            {!sessionQuery.isLoading && !session ? (
+              <Button
+                type="primary"
+                size="large"
+                onClick={() => navigate('/login', { state: { from: currentReturnPath } })}
+              >
+                Đăng nhập
+              </Button>
+            ) : (
+              <Button
+                type="primary"
+                size="large"
+                disabled={sessionQuery.isLoading || Boolean(checkoutBlockReason)}
+                loading={createOrderMutation.isPending}
+                onClick={() => void handlePlaceOrder()}
+              >
+                Thanh toán
+              </Button>
+            )}
           </div>
 
           {/* C3 Swap Dish Drawer */}

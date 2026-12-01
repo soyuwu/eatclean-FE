@@ -138,3 +138,20 @@ export interface BankOption {
   short_name: string
   label: string
 }
+
+export interface ConsultationTicket {
+  id: string
+  ticket_code: string
+  topic: string
+  question: string
+  status: 'OPEN' | 'ANSWERED'
+  reply: string | null
+  created_at: string
+  replied_at: string | null
+  user_id?: string | null
+}
+
+export interface CreateConsultationRequest {
+  topic: string
+  question: string
+}

@@ -1,6 +1,20 @@
+import { addDays, toIsoDate } from '../meal-catalog/schedule'
 import type { ProcurementInventoryData } from './types'
 
 export function buildSeedProcurementData(): ProcurementInventoryData {
+  const now = new Date()
+  const dayMinus5 = toIsoDate(addDays(now, -5))
+  const dayMinus3 = toIsoDate(addDays(now, -3))
+  const dayMinus2 = toIsoDate(addDays(now, -2))
+  const dayMinus1 = toIsoDate(addDays(now, -1))
+  const dayPlus1 = toIsoDate(addDays(now, 1))
+  const dayPlus2 = toIsoDate(addDays(now, 2))
+  const dayPlus3 = toIsoDate(addDays(now, 3))
+  const dayPlus4 = toIsoDate(addDays(now, 4))
+  const dayPlus7 = toIsoDate(addDays(now, 7))
+  const dayPlus90 = toIsoDate(addDays(now, 90))
+  const dayPlus365 = toIsoDate(addDays(now, 365))
+
   return {
     suppliers: [
       {
@@ -44,8 +58,8 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
         approved_by_user_id: '01937001-0000-7000-8000-000000000002',
         po_type: 'FRESH',
         status: 'PARTIALLY_RECEIVED',
-        expected_date: '2026-11-28',
-        sent_at: '2026-11-28T07:30:00+07:00',
+        expected_date: dayMinus1,
+        sent_at: `${dayMinus2}T07:30:00+07:00`,
         shortage_resolution: null,
         items: [
           {
@@ -58,7 +72,7 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
             received_qty_total: 14.0,
             unit_price: 92000,
             default_lot_code: 'LOT-GA-261128-A',
-            default_expiry_date: '2026-12-01',
+            default_expiry_date: dayPlus2,
           },
           {
             id: 'poi-2',
@@ -70,7 +84,7 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
             received_qty_total: 7.5,
             unit_price: 380000,
             default_lot_code: 'LOT-BO-261128-A',
-            default_expiry_date: '2026-12-02',
+            default_expiry_date: dayPlus3,
           },
         ],
       },
@@ -84,7 +98,7 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
         approved_by_user_id: '01937001-0000-7000-8000-000000000002',
         po_type: 'FRESH',
         status: 'APPROVED',
-        expected_date: '2026-11-29',
+        expected_date: dayPlus1,
         sent_at: null,
         shortage_resolution: null,
         items: [
@@ -98,7 +112,7 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
             received_qty_total: 0,
             unit_price: 420000,
             default_lot_code: 'LOT-CH-261129-A',
-            default_expiry_date: '2026-12-03',
+            default_expiry_date: dayPlus4,
           },
         ],
       },
@@ -112,7 +126,7 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
         approved_by_user_id: null,
         po_type: 'FRESH',
         status: 'DRAFT',
-        expected_date: '2026-11-28',
+        expected_date: dayPlus1,
         sent_at: null,
         shortage_resolution: null,
         items: [
@@ -126,7 +140,7 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
             received_qty_total: 0,
             unit_price: 55000,
             default_lot_code: 'LOT-BC-261128-A',
-            default_expiry_date: '2026-12-01',
+            default_expiry_date: dayPlus3,
           },
           {
             id: 'poi-5',
@@ -138,7 +152,7 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
             received_qty_total: 0,
             unit_price: 38000,
             default_lot_code: 'LOT-KL-261128-A',
-            default_expiry_date: '2026-12-06',
+            default_expiry_date: dayPlus7,
           },
         ],
       },
@@ -152,8 +166,8 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
         approved_by_user_id: '01937001-0000-7000-8000-000000000002',
         po_type: 'DRY_PACKAGING',
         status: 'RECEIVED',
-        expected_date: '2026-11-26',
-        sent_at: '2026-11-25T14:20:00+07:00',
+        expected_date: dayMinus3,
+        sent_at: `${dayMinus5}T14:20:00+07:00`,
         shortage_resolution: null,
         items: [
           {
@@ -166,7 +180,7 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
             received_qty_total: 600,
             unit_price: 3200,
             default_lot_code: 'LOT-HOP-261126-A',
-            default_expiry_date: '2027-11-26',
+            default_expiry_date: dayPlus365,
           },
         ],
       },
@@ -180,7 +194,7 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
         approved_by_user_id: null,
         po_type: 'FRESH',
         status: 'CANCELLED',
-        expected_date: '2026-11-25',
+        expected_date: dayMinus5,
         sent_at: null,
         shortage_resolution: null,
         items: [
@@ -194,12 +208,13 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
             received_qty_total: 0,
             unit_price: 62000,
             default_lot_code: 'LOT-XL-261125-A',
-            default_expiry_date: '2026-11-28',
+            default_expiry_date: dayMinus2,
           },
         ],
       },
     ],
     inventory_lots: [
+      // Intentional expired lots (today - 2d) to verify hard FEFO block + DISCARD_EXPIRED workflow
       {
         id: 'lot-1',
         ingredient_id: 'ing-ga',
@@ -210,8 +225,8 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
         received_qty: 6.0,
         quantity_on_hand: 4.0,
         reserved_qty: 0,
-        received_at: '2026-11-27T11:20:00+07:00',
-        expiry_date: '2026-11-29',
+        received_at: `${dayMinus5}T11:20:00+07:00`,
+        expiry_date: dayMinus2,
       },
       {
         id: 'lot-bo-old',
@@ -223,9 +238,10 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
         received_qty: 4.0,
         quantity_on_hand: 2.5,
         reserved_qty: 0,
-        received_at: '2026-11-26T09:10:00+07:00',
-        expiry_date: '2026-11-29',
+        received_at: `${dayMinus5}T09:10:00+07:00`,
+        expiry_date: dayMinus2,
       },
+      // Valid fresh & dry lots computed dynamically relative to today
       {
         id: 'lot-2',
         ingredient_id: 'ing-ga',
@@ -236,8 +252,8 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
         received_qty: 14.0,
         quantity_on_hand: 14.0,
         reserved_qty: 10.8,
-        received_at: '2026-11-28T10:15:00+07:00',
-        expiry_date: '2026-12-01',
+        received_at: `${dayMinus2}T10:15:00+07:00`,
+        expiry_date: dayPlus2,
       },
       {
         id: 'lot-ga-2',
@@ -249,8 +265,8 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
         received_qty: 6.0,
         quantity_on_hand: 6.0,
         reserved_qty: 4.0,
-        received_at: '2026-11-29T08:40:00+07:00',
-        expiry_date: '2026-12-02',
+        received_at: `${dayMinus1}T08:40:00+07:00`,
+        expiry_date: dayPlus3,
       },
       {
         id: 'lot-ch-1',
@@ -262,8 +278,8 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
         received_qty: 12.0,
         quantity_on_hand: 12.0,
         reserved_qty: 10.2,
-        received_at: '2026-11-28T09:30:00+07:00',
-        expiry_date: '2026-12-02',
+        received_at: `${dayMinus2}T09:30:00+07:00`,
+        expiry_date: dayPlus3,
       },
       {
         id: 'lot-3',
@@ -275,8 +291,8 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
         received_qty: 7.5,
         quantity_on_hand: 7.5,
         reserved_qty: 7.5,
-        received_at: '2026-11-28T10:18:00+07:00',
-        expiry_date: '2026-12-02',
+        received_at: `${dayMinus2}T10:18:00+07:00`,
+        expiry_date: dayPlus3,
       },
       {
         id: 'lot-4',
@@ -288,8 +304,8 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
         received_qty: 30.0,
         quantity_on_hand: 25.0,
         reserved_qty: 12.5,
-        received_at: '2026-11-10T09:00:00+07:00',
-        expiry_date: '2027-02-10',
+        received_at: `${dayMinus5}T09:00:00+07:00`,
+        expiry_date: dayPlus90,
       },
     ],
     stock_movements: [
@@ -303,7 +319,7 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
         created_by_user_id: '01937001-0000-7000-8000-000000000004',
         reason: 'RECEIPT',
         qty: 14.0,
-        moved_at: '2026-11-28T10:15:00+07:00',
+        moved_at: `${dayMinus2}T10:15:00+07:00`,
       },
       {
         id: 'mv-2',
@@ -315,7 +331,7 @@ export function buildSeedProcurementData(): ProcurementInventoryData {
         created_by_user_id: '01937001-0000-7000-8000-000000000004',
         reason: 'RECEIPT',
         qty: 7.5,
-        moved_at: '2026-11-28T10:18:00+07:00',
+        moved_at: `${dayMinus2}T10:18:00+07:00`,
       },
     ],
   }

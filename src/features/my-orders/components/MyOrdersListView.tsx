@@ -3,6 +3,7 @@ import { Button, Progress, Skeleton } from 'antd'
 import { Link, useNavigate } from 'react-router'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import { formatDateVn, formatVnd } from '../../../shared/utils/format'
+import { useAuthSession } from '../../auth-account'
 import {
   getMinSelectableDeliveryDate,
   persistPlanSelection,
@@ -24,7 +25,9 @@ export function MyOrdersListView() {
   const [filterTab, setFilterTab] = useState<OrderFilterTab>('ALL')
   const navigate = useNavigate()
   const { now } = useMidnightCountdown()
-  const ordersQuery = useMyOrders()
+  const sessionQuery = useAuthSession()
+  const session = sessionQuery.data ?? null
+  const ordersQuery = useMyOrders(Boolean(session))
   const catalogQuery = useMealCatalog()
   const orders = ordersQuery.data ?? []
 
@@ -59,6 +62,47 @@ export function MyOrdersListView() {
       saved_at: new Date().toISOString(),
     })
     navigate(`/cart/customize?package=${encodeURIComponent(item.package_code)}`)
+  }
+
+  if (sessionQuery.isLoading) {
+    return (
+      <div className="ec-order-card" style={{ padding: 24 }}>
+        <Skeleton active paragraph={{ rows: 4 }} />
+      </div>
+    )
+  }
+
+  if (!session) {
+    return (
+      <section
+        className="ec-order-card"
+        style={{
+          maxWidth: 640,
+          margin: '24px auto',
+          padding: '40px 24px',
+          textAlign: 'center',
+          alignItems: 'center',
+        }}
+      >
+        <h1 className="ec-page-title" style={{ fontSize: 22 }}>
+          Đăng nhập để xem đơn hàng của bạn
+        </h1>
+        <p className="ec-meta-text" style={{ margin: 0, maxWidth: 440 }}>
+          Lịch giao 5 ngày, tiến độ vận chuyển và thông tin thanh toán được bảo mật theo từng tài
+          khoản khách hàng.
+        </p>
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+          <Link to="/login" state={{ from: '/orders' }}>
+            <Button type="primary" size="large">
+              Đăng nhập ngay
+            </Button>
+          </Link>
+          <Link to="/register" state={{ from: '/orders' }}>
+            <Button size="large">Đăng ký tài khoản</Button>
+          </Link>
+        </div>
+      </section>
+    )
   }
 
   return (

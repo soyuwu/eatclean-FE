@@ -7,12 +7,17 @@ import {
   Modal,
   Progress,
   Rate,
+  Select,
   Skeleton,
 } from 'antd'
 import dayjs from 'dayjs'
 import { Link, useNavigate, useParams } from 'react-router'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import { formatDateVn, formatKcal, formatVnd } from '../../../shared/utils/format'
+import { useAuthSession } from '../../auth-account'
+import { useSubmitRefundAccount, useSupportCases } from '../../customer-support/hooks'
+import { VIETNAM_BANKS } from '../../customer-support/mock'
+import type { SupportCaseDetail } from '../../customer-support/types'
 import {
   buildFiveDaySchedule,
   getMinSelectableDeliveryDate,
@@ -43,10 +48,14 @@ const MEAL_SLOT_LABEL: Record<MealSlot, string> = {
 export function OrderDetailView() {
   const { orderCode = '' } = useParams<{ orderCode: string }>()
   const navigate = useNavigate()
-  const { message, modal } = AntdApp.useApp()
+  const { message } = AntdApp.useApp()
   const { now, remainingText: remainingCountdown } = useMidnightCountdown()
+  const sessionQuery = useAuthSession()
+  const session = sessionQuery.data ?? null
 
-  const orderQuery = useOrderDetail(orderCode)
+  const orderQuery = useOrderDetail(orderCode, Boolean(session))
+  const supportCasesQuery = useSupportCases(Boolean(session))
+  const submitRefundAccountMutation = useSubmitRefundAccount()
   const catalogQuery = useMealCatalog()
   const updateScheduleMutation = useUpdateOrderDeliveryDates(orderCode)
   const submitReviewMutation = useSubmitDeliveryReview(orderCode)
@@ -60,6 +69,26 @@ export function OrderDetailView() {
   const [reviewRating, setReviewRating] = useState<number>(5)
   const [reviewComment, setReviewComment] = useState<string>('')
   const [trackingTarget, setTrackingTarget] = useState<DeliveryDetailItem | null>(null)
+  const [cancelModalOpen, setCancelModalOpen] = useState(false)
+  const [cancelReason, setCancelReason] = useState('')
+  const [cancelBankBin, setCancelBankBin] = useState('970436')
+  const [cancelAccountNo, setCancelAccountNo] = useState('')
+  const [cancelAccountName, setCancelAccountName] = useState('')
+  const [refundBankTarget, setRefundBankTarget] = useState<SupportCaseDetail | null>(null)
+  const [refundBankBin, setRefundBankBin] = useState('970436')
+  const [refundAccountNo, setRefundAccountNo] = useState('')
+  const [refundAccountName, setRefundAccountName] = useState('')
+
+  const orderCasesNeedingBank = useMemo(() => {
+    if (!detail) return []
+    return (supportCasesQuery.data ?? []).filter((c) => {
+      if (c.order_code !== detail.order.order_code || c.status !== 'OPEN') return false
+      const latestRefund = c.refunds[0]
+      const missingBank = !c.refund_account_no && c.estimated_refund_amount > 0
+      const failedRefund = latestRefund?.status === 'FAILED'
+      return missingBank || failedRefund
+    })
+  }, [detail, supportCasesQuery.data])
 
   useEffect(() => {
     if (detail?.deliveries[0]) {
@@ -136,26 +165,112 @@ export function OrderDetailView() {
 
   const handleCancelOrder = () => {
     if (!detail || !cancelEligibility.canCancel) return
-    modal.confirm({
-      title: `Xác nhận hủy đơn ${detail.order.order_code}?`,
-      content:
-        'Toàn bộ 5 lần giao sẽ bị hủy và yêu cầu hoàn tiền 100% sẽ được chuyển sang bộ phận CSKH.',
-      okText: 'Xác nhận hủy đơn',
-      cancelText: 'Giữ lại đơn',
-      okButtonProps: { danger: true },
-      onOk: async () => {
-        try {
-          await cancelOrderMutation.mutateAsync()
-          message.success('Đơn hàng đã được hủy thành công.')
-        } catch (err) {
-          message.error(err instanceof Error ? err.message : 'Không thể hủy đơn hàng')
-        }
-      },
-    })
+    setCancelModalOpen(true)
+  }
+
+  const handleConfirmCancelOrder = async () => {
+    if (!detail) return
+    const hasPartialBank =
+      Boolean(cancelAccountNo.trim()) !== Boolean(cancelAccountName.trim())
+    if (hasPartialBank) {
+      message.warning(
+        'Vui lòng nhập đủ cả Số tài khoản và Tên chủ tài khoản (hoặc để trống cả hai để nhập sau ở trang Hỗ trợ).',
+      )
+      return
+    }
+    const hasCompleteBank = Boolean(cancelBankBin && cancelAccountNo.trim() && cancelAccountName.trim())
+    try {
+      await cancelOrderMutation.mutateAsync({
+        reason: cancelReason.trim() || undefined,
+        refund_bank_bin: hasCompleteBank ? cancelBankBin : undefined,
+        refund_account_no: hasCompleteBank ? cancelAccountNo.trim() : undefined,
+        refund_account_name: hasCompleteBank ? cancelAccountName.trim().toUpperCase() : undefined,
+      })
+      message.success(
+        hasCompleteBank
+          ? 'Đơn hàng đã được hủy và lệnh hoàn tiền 100% đã chuyển sang bộ phận CSKH.'
+          : 'Đơn hàng đã được hủy. Vui lòng bổ sung tài khoản nhận hoàn tiền tại mục Hỗ trợ.',
+      )
+      setCancelModalOpen(false)
+      setCancelReason('')
+      setCancelAccountNo('')
+      setCancelAccountName('')
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'Không thể hủy đơn hàng')
+    }
+  }
+
+  const handleOpenRefundBankModal = (supportCase: SupportCaseDetail) => {
+    setRefundBankTarget(supportCase)
+    setRefundBankBin(supportCase.refund_bank_bin ?? '970436')
+    setRefundAccountNo(supportCase.refund_account_no ?? '')
+    setRefundAccountName(supportCase.refund_account_name ?? '')
+  }
+
+  const handleSaveOrderRefundBank = async () => {
+    if (!refundBankTarget) return
+    if (!refundBankBin || !refundAccountNo.trim() || !refundAccountName.trim()) {
+      message.warning('Vui lòng điền đủ ngân hàng, số tài khoản và tên chủ tài khoản.')
+      return
+    }
+    try {
+      await submitRefundAccountMutation.mutateAsync({
+        support_case_id: refundBankTarget.id,
+        refund_bank_bin: refundBankBin,
+        refund_account_no: refundAccountNo.trim(),
+        refund_account_name: refundAccountName.trim().toUpperCase(),
+      })
+      message.success(
+        `Đã cập nhật tài khoản nhận hoàn cho hồ sơ ${refundBankTarget.case_code}.`,
+      )
+      setRefundBankTarget(null)
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'Không thể lưu tài khoản nhận hoàn')
+    }
   }
 
   const doneCount =
     detail?.deliveries.filter((d) => d.status === 'DELIVERED' || d.status === 'FAILED').length ?? 0
+
+  if (sessionQuery.isLoading) {
+    return (
+      <div className="ec-delivery-card" style={{ padding: 24 }}>
+        <Skeleton active paragraph={{ rows: 5 }} />
+      </div>
+    )
+  }
+
+  if (!session) {
+    return (
+      <section
+        className="ec-delivery-card"
+        style={{
+          maxWidth: 640,
+          margin: '24px auto',
+          padding: '40px 24px',
+          textAlign: 'center',
+          alignItems: 'center',
+        }}
+      >
+        <h1 className="ec-page-title" style={{ fontSize: 22 }}>
+          Đăng nhập để xem chi tiết đơn hàng
+        </h1>
+        <p className="ec-meta-text" style={{ margin: 0, maxWidth: 440 }}>
+          Vui lòng đăng nhập đúng tài khoản đặt hàng để xem tiến độ 5 lần giao, đánh giá hoặc hủy đơn.
+        </p>
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+          <Link to="/login" state={{ from: `/orders/${encodeURIComponent(orderCode)}` }}>
+            <Button type="primary" size="large">
+              Đăng nhập ngay
+            </Button>
+          </Link>
+          <Link to="/orders">
+            <Button size="large">Quay lại</Button>
+          </Link>
+        </div>
+      </section>
+    )
+  }
 
   return (
     <QueryStateBoundary
@@ -526,6 +641,49 @@ export function OrderDetailView() {
                 </div>
               </div>
 
+              {orderCasesNeedingBank.length > 0 && (
+                <div
+                  className="ec-delivery-card"
+                  style={{
+                    borderColor: '#f0cfa0',
+                    backgroundColor: '#fffbf2',
+                  }}
+                >
+                  <h2 className="ec-section-title" style={{ color: '#9A5B00' }}>
+                    Tài khoản nhận hoàn tiền
+                  </h2>
+                  {orderCasesNeedingBank.map((sc) => (
+                    <div
+                      key={sc.id}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        paddingTop: 4,
+                      }}
+                    >
+                      <div className="ec-meta-text" style={{ color: 'var(--ec-text-variant)' }}>
+                        Hồ sơ <strong className="tabular-nums">{sc.case_code}</strong> cần cập nhật
+                        tài khoản để hoàn{' '}
+                        <strong className="tabular-nums" style={{ color: 'var(--ec-primary)' }}>
+                          {formatVnd(sc.estimated_refund_amount)}
+                        </strong>
+                        .
+                      </div>
+                      <Button
+                        type="primary"
+                        block
+                        onClick={() => handleOpenRefundBankModal(sc)}
+                      >
+                        {sc.refunds[0]?.status === 'FAILED'
+                          ? 'Cập nhật lại tài khoản hoàn'
+                          : 'Cập nhật tài khoản nhận hoàn'}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {detail.order.status !== 'CANCELLED' && (
                 <div className="ec-delivery-card">
                   <h2 className="ec-section-title">Hủy đơn hàng</h2>
@@ -586,6 +744,115 @@ export function OrderDetailView() {
                 />
               </div>
             </div>
+          </Modal>
+
+          {/* Cancel Order Modal (with refund bank account) */}
+          <Modal
+            title={`Xác nhận hủy đơn ${detail.order.order_code}`}
+            open={cancelModalOpen}
+            onCancel={() => setCancelModalOpen(false)}
+            onOk={() => void handleConfirmCancelOrder()}
+            okText="Xác nhận hủy đơn"
+            cancelText="Giữ lại đơn"
+            okButtonProps={{ danger: true }}
+            confirmLoading={cancelOrderMutation.isPending}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 8 }}>
+              <div className="ec-meta-text">
+                Toàn bộ 5 lần giao sẽ bị hủy và yêu cầu hoàn tiền{' '}
+                <strong>100% ({formatVnd(detail.total_paid_amount)})</strong> sẽ được chuyển sang bộ
+                phận CSKH.
+              </div>
+              <Input.TextArea
+                rows={2}
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="Lý do hủy đơn (không bắt buộc)..."
+              />
+              <div
+                style={{
+                  padding: 12,
+                  borderRadius: 10,
+                  backgroundColor: 'var(--ec-storefront-bg)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div style={{ fontSize: 13, fontWeight: 700 }}>
+                  Tài khoản nhận hoàn tiền (có thể bổ sung sau ở trang Hỗ trợ)
+                </div>
+                <Select
+                  value={cancelBankBin}
+                  onChange={(val: string) => setCancelBankBin(val)}
+                  options={VIETNAM_BANKS.map((b) => ({ value: b.bank_bin, label: b.label }))}
+                  placeholder="Chọn ngân hàng"
+                />
+                <Input
+                  className="tabular-nums"
+                  value={cancelAccountNo}
+                  onChange={(e) => setCancelAccountNo(e.target.value)}
+                  placeholder="Số tài khoản ngân hàng"
+                />
+                <Input
+                  value={cancelAccountName}
+                  onChange={(e) => setCancelAccountName(e.target.value.toUpperCase())}
+                  placeholder="TÊN CHỦ TÀI KHOẢN (KHÔNG DẤU)"
+                />
+              </div>
+            </div>
+          </Modal>
+
+          {/* Per-Order Refund Bank Account Update Modal */}
+          <Modal
+            title={
+              refundBankTarget
+                ? `Cập nhật tài khoản nhận hoàn · ${refundBankTarget.case_code}`
+                : 'Cập nhật tài khoản nhận hoàn'
+            }
+            open={Boolean(refundBankTarget)}
+            onCancel={() => setRefundBankTarget(null)}
+            onOk={() => void handleSaveOrderRefundBank()}
+            okText="Lưu tài khoản nhận hoàn"
+            cancelText="Hủy"
+            confirmLoading={submitRefundAccountMutation.isPending}
+          >
+            {refundBankTarget && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 8 }}>
+                <div className="ec-meta-text">
+                  Đơn <strong>{refundBankTarget.order_code}</strong> · Số tiền hoàn:{' '}
+                  <strong className="tabular-nums" style={{ color: 'var(--ec-primary)' }}>
+                    {formatVnd(refundBankTarget.estimated_refund_amount)}
+                  </strong>
+                </div>
+                {refundBankTarget.refunds[0]?.status === 'FAILED' &&
+                  refundBankTarget.refunds[0].failure_reason && (
+                    <div style={{ fontSize: 12.5, color: 'var(--ec-danger)' }}>
+                      Lý do thất bại trước đó: {refundBankTarget.refunds[0].failure_reason}
+                    </div>
+                  )}
+                <Select
+                  size="large"
+                  value={refundBankBin}
+                  onChange={(val: string) => setRefundBankBin(val)}
+                  options={VIETNAM_BANKS.map((b) => ({ value: b.bank_bin, label: b.label }))}
+                  placeholder="Chọn ngân hàng"
+                />
+                <Input
+                  size="large"
+                  className="tabular-nums"
+                  value={refundAccountNo}
+                  onChange={(e) => setRefundAccountNo(e.target.value)}
+                  placeholder="Số tài khoản ngân hàng"
+                />
+                <Input
+                  size="large"
+                  value={refundAccountName}
+                  onChange={(e) => setRefundAccountName(e.target.value.toUpperCase())}
+                  placeholder="TÊN CHỦ TÀI KHOẢN (KHÔNG DẤU)"
+                />
+              </div>
+            )}
           </Modal>
 
           {/* Shipment Tracking Modal */}

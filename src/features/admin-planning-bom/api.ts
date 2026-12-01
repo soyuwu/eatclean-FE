@@ -1,4 +1,8 @@
-import { ADMIN_STORAGE_KEYS, syncCutoffPoToProcurement } from '../../shared/admin/mockSync'
+import {
+  ADMIN_STORAGE_KEYS,
+  readAdminCatalogIfPresent,
+  syncCutoffPoToProcurement,
+} from '../../shared/admin/mockSync'
 import { apiRequest, isMockEnabled, mockDelay } from '../../shared/api/client'
 import { isWeekend, parseIsoDate } from '../meal-catalog/schedule'
 import { buildSeedPlanningByDate } from './mock'
@@ -30,6 +34,84 @@ function saveMockPlans(plans: Record<string, PlanningBomResponse>): void {
   }
 }
 
+function buildDefaultOpenPlan(
+  delivery_date: string,
+  plans: Record<string, PlanningBomResponse>,
+): PlanningBomResponse {
+  const seed = buildSeedPlanningByDate()
+  const template = plans['2026-12-01'] ?? seed['2026-12-01']
+  const planId = `plan-${delivery_date}`
+  return {
+    plan: {
+      id: planId,
+      delivery_date,
+      cutoff_at: `${delivery_date}T23:59:00+07:00`,
+      total_deliveries: 96,
+      total_meals: 204,
+      status: 'OPEN',
+      locked_at: null,
+    },
+    shipment_booked_count: 0,
+    missing_recipe_dishes: [],
+    batches: template.batches.map((b, idx) => ({
+      ...b,
+      id: `pb-${delivery_date}-${idx + 1}`,
+      delivery_day_plan_id: planId,
+    })),
+    materials: template.materials.map((m, idx) => ({
+      ...m,
+      id: `mat-${delivery_date}-${idx + 1}`,
+      delivery_day_plan_id: planId,
+    })),
+    draft_purchase_orders: [],
+  }
+}
+
+/**
+ * Re-evaluate missing_recipe_dishes against the live F13 Admin Catalog dishes
+ * so adding recipe_items in /admin/catalog immediately unlocks BOM calculation.
+ */
+function reconcileMissingRecipesWithCatalog(
+  planResp: PlanningBomResponse,
+  plans: Record<string, PlanningBomResponse>,
+): PlanningBomResponse {
+  if (planResp.missing_recipe_dishes.length === 0) return planResp
+  const adminCatalog = readAdminCatalogIfPresent()
+  if (!adminCatalog) return planResp
+
+  const dishById = new Map(adminCatalog.dishes.map((d) => [d.id, d]))
+  const dishByName = new Map(adminCatalog.dishes.map((d) => [d.name.trim().toLowerCase(), d]))
+
+  const remainingMissing = planResp.missing_recipe_dishes.filter((item) => {
+    const normalizedId = item.dish_id === 'dish-missing-01' ? 'dish-no-recipe' : item.dish_id
+    const matched =
+      dishById.get(normalizedId) ?? dishByName.get(item.dish_name.trim().toLowerCase())
+    if (!matched) return true
+    return matched.recipe_items.length === 0
+  })
+
+  if (remainingMissing.length === planResp.missing_recipe_dishes.length) {
+    return planResp
+  }
+
+  let materials = planResp.materials
+  if (remainingMissing.length === 0 && materials.length === 0) {
+    const seed = buildSeedPlanningByDate()
+    const template = plans['2026-12-01'] ?? seed['2026-12-01']
+    materials = template.materials.map((m, idx) => ({
+      ...m,
+      id: `mat-rec-${planResp.plan.delivery_date}-${idx + 1}`,
+      delivery_day_plan_id: planResp.plan.id,
+    }))
+  }
+
+  return {
+    ...planResp,
+    missing_recipe_dishes: remainingMissing,
+    materials,
+  }
+}
+
 export async function getPlanningByDate(
   delivery_date: string,
   signal?: AbortSignal,
@@ -37,25 +119,16 @@ export async function getPlanningByDate(
   if (isMockEnabled()) {
     await mockDelay(220, signal)
     const plans = loadMockPlans()
-    if (plans[delivery_date]) return plans[delivery_date]
-
-    // Default OPEN plan for other dates
-    return {
-      plan: {
-        id: `plan-${delivery_date}`,
-        delivery_date,
-        cutoff_at: `${delivery_date}T23:59:00+07:00`,
-        total_deliveries: 96,
-        total_meals: 204,
-        status: 'OPEN',
-        locked_at: null,
-      },
-      shipment_booked_count: 0,
-      missing_recipe_dishes: [],
-      batches: plans['2026-12-01'].batches,
-      materials: plans['2026-12-01'].materials,
-      draft_purchase_orders: [],
+    if (plans[delivery_date]) {
+      const reconciled = reconcileMissingRecipesWithCatalog(plans[delivery_date], plans)
+      if (reconciled !== plans[delivery_date]) {
+        plans[delivery_date] = reconciled
+        saveMockPlans(plans)
+      }
+      return reconciled
     }
+
+    return buildDefaultOpenPlan(delivery_date, plans)
   }
 
   return apiRequest<PlanningBomResponse>(
@@ -72,10 +145,8 @@ export async function runManualCutoff(delivery_date: string): Promise<ManualCuto
     }
 
     const plans = loadMockPlans()
-    const current = plans[delivery_date]
-    if (!current) {
-      throw new Error('Không tìm thấy kế hoạch cho ngày giao này.')
-    }
+    const basePlan = plans[delivery_date] ?? buildDefaultOpenPlan(delivery_date, plans)
+    const current = reconcileMissingRecipesWithCatalog(basePlan, plans)
 
     if (current.plan.status === 'LOCKED' || current.plan.status === 'CLOSED') {
       return {

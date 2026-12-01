@@ -1,26 +1,49 @@
 import { App as AntdApp, Button, Form, Input } from 'antd'
-import { Link, useNavigate } from 'react-router'
-import { getDefaultAdminRoute } from '../../../shared/admin/AdminContext'
+import { Link, useLocation, useNavigate } from 'react-router'
+import { canRoleAccessRoute, getDefaultAdminRoute } from '../../../shared/admin/AdminContext'
 import { isMockEnabled } from '../../../shared/api/client'
 import { StatusChip } from '../../../shared/ui'
 import { useDemoAccountPresets, useLogin } from '../hooks'
-import type { DemoAccountPreset, LoginRequest } from '../types'
+import type { DemoAccountPreset, LoginRequest, RoleCode } from '../types'
 import './auth-account.css'
+
+function getSafeReturnPath(state: unknown): string | null {
+  const raw = (state as { from?: unknown } | null)?.from
+  if (typeof raw !== 'string') return null
+  if (!raw.startsWith('/') || raw.startsWith('//')) return null
+  if (raw === '/login' || raw === '/register' || raw === '/forgot-password') return null
+  return raw
+}
+
+function resolvePostLoginRoute(
+  roleCode: RoleCode,
+  fromPath: string | null,
+  fallback: string,
+): string {
+  if (!fromPath) return fallback
+  if (fromPath.startsWith('/admin')) {
+    const pathnameOnly = fromPath.split('?')[0]
+    return canRoleAccessRoute(pathnameOnly, roleCode) ? fromPath : fallback
+  }
+  return roleCode === 'CUSTOMER' ? fromPath : fallback
+}
 
 export function LoginView() {
   const [form] = Form.useForm<LoginRequest>()
+  const location = useLocation()
   const navigate = useNavigate()
   const { message } = AntdApp.useApp()
   const loginMutation = useLogin()
   const demoPresets = useDemoAccountPresets()
+  const fromPath = getSafeReturnPath(location.state)
 
   const handleSubmit = async (values: LoginRequest) => {
     try {
       const session = await loginMutation.mutateAsync(values)
       message.success(`Xin chào ${session.user.full_name} (${session.role.name})`)
-      navigate(
-        session.role.code === 'CUSTOMER' ? '/account' : getDefaultAdminRoute(session.role.code),
-      )
+      const fallback =
+        session.role.code === 'CUSTOMER' ? '/account' : getDefaultAdminRoute(session.role.code)
+      navigate(resolvePostLoginRoute(session.role.code, fromPath, fallback), { replace: true })
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Đăng nhập không thành công.'
       message.error(errorMessage)
@@ -35,7 +58,9 @@ export function LoginView() {
         password: preset.password,
       })
       message.success(`Đã đăng nhập nhanh vai trò ${session.role.name}`)
-      navigate(preset.redirect_to)
+      navigate(resolvePostLoginRoute(session.role.code, fromPath, preset.redirect_to), {
+        replace: true,
+      })
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Đăng nhập không thành công.'
       message.error(errorMessage)
@@ -99,7 +124,7 @@ export function LoginView() {
           </h1>
           <p className="ec-meta-text" style={{ margin: 0, fontSize: 13 }}>
             Chưa có tài khoản?{' '}
-            <Link to="/register" style={{ fontWeight: 600 }}>
+            <Link to="/register" state={location.state} style={{ fontWeight: 600 }}>
               Đăng ký ngay
             </Link>
           </p>

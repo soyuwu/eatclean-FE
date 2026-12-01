@@ -3,6 +3,7 @@ import { Button, Modal, Skeleton } from 'antd'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import { useMealCatalog } from '../hooks'
+import { toIsoDate } from '../schedule'
 import type { DishDetail, MealSlot } from '../types'
 import './meal-catalog.css'
 
@@ -18,8 +19,8 @@ export function WeeklyMenuTableView() {
   const catalogQuery = useMealCatalog()
   const catalog = catalogQuery.data
 
-  // Index 0 = Tuần trước, Index 1 = Tuần hiện tại (mặc định), Index 2 = Tuần sau
-  const [selectedWeekIndex, setSelectedWeekIndex] = useState(1)
+  // Index 0 = Tuần hiện tại (mặc định), Index 1..3 = các tuần kế tiếp đã công bố
+  const [selectedWeekIndex, setSelectedWeekIndex] = useState(0)
   const [activeDish, setActiveDish] = useState<DishDetail | null>(null)
 
   useEffect(() => {
@@ -31,7 +32,7 @@ export function WeeklyMenuTableView() {
 
   const weeklyMenus = catalog?.weekly_menus ?? []
   const currentWeek = weeklyMenus[selectedWeekIndex] ?? weeklyMenus[0] ?? null
-  const isPastWeek = selectedWeekIndex === 0
+  const todayIso = toIsoDate(new Date())
 
   return (
     <QueryStateBoundary
@@ -91,6 +92,7 @@ export function WeeklyMenuTableView() {
 
             {currentWeek.days.map((day) => {
               const [weekdayName, datePart] = day.weekday_label.split(' · ')
+              const isPastDay = day.menu_date < todayIso
               const shortDay = weekdayName
                 .replace('Thứ Hai', 'T2')
                 .replace('Thứ Ba', 'T3')
@@ -100,7 +102,7 @@ export function WeeklyMenuTableView() {
               return (
                 <div key={day.menu_date} className="ec-menu-day-row">
                   <div className="ec-menu-day-badge-col">
-                    <div className={`ec-menu-day-circle tabular-nums${isPastWeek ? ' is-past' : ''}`}>
+                    <div className={`ec-menu-day-circle tabular-nums${isPastDay ? ' is-past' : ''}`}>
                       <span style={{ fontSize: 12, fontWeight: 700, lineHeight: '15px' }}>
                         {shortDay}
                       </span>

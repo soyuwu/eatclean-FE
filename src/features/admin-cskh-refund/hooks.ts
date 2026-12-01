@@ -11,11 +11,13 @@ import {
   replyAdminConsultation,
   resolveAdminSupportCase,
   retryFailedAdminRefund,
+  updateAdminSupportCaseBankAccount,
 } from './api'
 import type {
   CancelOrderPayload,
   RejectRefundPayload,
   ResolveSupportCasePayload,
+  UpdateSupportCaseBankPayload,
 } from './types'
 
 export const adminCskhKeys = {
@@ -41,6 +43,8 @@ export function useCancelAdminOrder() {
       void queryClient.invalidateQueries({ queryKey: adminCskhKeys.cases })
       void queryClient.invalidateQueries({ queryKey: adminCskhKeys.refunds })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+      void queryClient.invalidateQueries({ queryKey: ['my-orders'] })
+      void queryClient.invalidateQueries({ queryKey: ['customer-support'] })
     },
   })
 }
@@ -52,6 +56,19 @@ export function useAdminSupportCases() {
   })
 }
 
+export function useUpdateAdminSupportCaseBankAccount() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: UpdateSupportCaseBankPayload) =>
+      updateAdminSupportCaseBankAccount(payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adminCskhKeys.cases })
+      void queryClient.invalidateQueries({ queryKey: adminCskhKeys.refunds })
+      void queryClient.invalidateQueries({ queryKey: ['customer-support'] })
+    },
+  })
+}
+
 export function useResolveAdminSupportCase() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -59,7 +76,10 @@ export function useResolveAdminSupportCase() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: adminCskhKeys.cases })
       void queryClient.invalidateQueries({ queryKey: adminCskhKeys.refunds })
+      void queryClient.invalidateQueries({ queryKey: adminCskhKeys.orders })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+      void queryClient.invalidateQueries({ queryKey: ['customer-support'] })
+      void queryClient.invalidateQueries({ queryKey: ['my-orders'] })
     },
   })
 }
@@ -78,6 +98,7 @@ export function useReplyAdminConsultation() {
       replyAdminConsultation(ticket_id, reply),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: adminCskhKeys.consultations })
+      void queryClient.invalidateQueries({ queryKey: ['customer-support', 'consultations'] })
     },
   })
 }
@@ -97,6 +118,7 @@ export function useApproveAdminRefund() {
       void queryClient.invalidateQueries({ queryKey: adminCskhKeys.refunds })
       void queryClient.invalidateQueries({ queryKey: adminCskhKeys.cases })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+      void queryClient.invalidateQueries({ queryKey: ['customer-support'] })
     },
   })
 }
@@ -108,6 +130,7 @@ export function useRetryFailedAdminRefund() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: adminCskhKeys.refunds })
       void queryClient.invalidateQueries({ queryKey: adminCskhKeys.cases })
+      void queryClient.invalidateQueries({ queryKey: ['customer-support'] })
     },
   })
 }
@@ -120,6 +143,7 @@ export function useRejectAdminRefund() {
       void queryClient.invalidateQueries({ queryKey: adminCskhKeys.refunds })
       void queryClient.invalidateQueries({ queryKey: adminCskhKeys.cases })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+      void queryClient.invalidateQueries({ queryKey: ['customer-support'] })
     },
   })
 }
@@ -131,7 +155,10 @@ export function useReconcileAdminRefund() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: adminCskhKeys.refunds })
       void queryClient.invalidateQueries({ queryKey: adminCskhKeys.cases })
+      void queryClient.invalidateQueries({ queryKey: adminCskhKeys.orders })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+      void queryClient.invalidateQueries({ queryKey: ['customer-support'] })
+      void queryClient.invalidateQueries({ queryKey: ['my-orders'] })
     },
   })
 }

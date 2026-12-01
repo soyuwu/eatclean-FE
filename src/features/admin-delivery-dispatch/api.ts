@@ -1,5 +1,6 @@
 import {
   ADMIN_STORAGE_KEYS,
+  syncDeliveryStatusToOrders,
   syncDispatchFailedToSupportCase,
   syncDispatchTrackingToPacking,
 } from '../../shared/admin/mockSync'
@@ -117,13 +118,31 @@ export async function simulateCarrierWebhook(
     if (event === 'PICKED_UP') {
       rec.delivery_status = 'OUT_FOR_DELIVERY'
       rec.shipment_status = 'IN_TRANSIT'
+      syncDeliveryStatusToOrders(
+        rec.order_delivery_id,
+        rec.delivery_code,
+        rec.order_code,
+        'OUT_FOR_DELIVERY',
+      )
     } else if (event === 'DELIVERED') {
       rec.delivery_status = 'DELIVERED'
       rec.shipment_status = 'DELIVERED'
+      syncDeliveryStatusToOrders(
+        rec.order_delivery_id,
+        rec.delivery_code,
+        rec.order_code,
+        'DELIVERED',
+      )
     } else if (event === 'FAILED') {
       rec.delivery_status = 'FAILED'
       rec.shipment_status = 'FAILED'
       syncDispatchFailedToSupportCase(rec)
+      syncDeliveryStatusToOrders(
+        rec.order_delivery_id,
+        rec.delivery_code,
+        rec.order_code,
+        'FAILED',
+      )
     } else if (event === 'CANCELLED') {
       const oldTracking = rec.tracking_code
       const nextTracking = `GRB-2611-${Math.floor(1000 + Math.random() * 8999)}`

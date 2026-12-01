@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Button, Tabs } from 'antd'
+import { Button, Skeleton, Tabs } from 'antd'
 import { Link, useSearchParams } from 'react-router'
+import { useAuthSession } from '../../auth-account'
 import { ComplaintFormSection } from './ComplaintFormSection'
 import { ConsultationSection } from './ConsultationSection'
 import { SupportRefundListSection } from './SupportRefundListSection'
@@ -11,6 +12,8 @@ type SupportTabKey = 'complaint' | 'consultation'
 export function CustomerSupportView() {
   const [searchParams, setSearchParams] = useSearchParams()
   const complaintParam = searchParams.get('complaint')
+  const sessionQuery = useAuthSession()
+  const session = sessionQuery.data ?? null
 
   const [activeTab, setActiveTab] = useState<SupportTabKey>('complaint')
   const [showComplaintForm, setShowComplaintForm] = useState<boolean>(Boolean(complaintParam))
@@ -73,7 +76,32 @@ export function CustomerSupportView() {
           {
             key: 'complaint',
             label: 'Khiếu nại & Hoàn tiền',
-            children: (
+            children: sessionQuery.isLoading ? (
+              <div className="ec-support-card">
+                <Skeleton active paragraph={{ rows: 4 }} />
+              </div>
+            ) : !session ? (
+              <section
+                className="ec-support-card"
+                style={{ padding: '36px 24px', textAlign: 'center', alignItems: 'center' }}
+              >
+                <h2 className="ec-section-title">Đăng nhập để gửi khiếu nại &amp; theo dõi hoàn tiền</h2>
+                <p className="ec-meta-text" style={{ margin: 0, maxWidth: 460 }}>
+                  Thông tin đơn hàng và tài khoản nhận hoàn tiền được bảo mật theo từng tài khoản khách
+                  hàng. Vui lòng đăng nhập để tiếp tục.
+                </p>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  <Link to="/login" state={{ from: '/support' }}>
+                    <Button type="primary" size="large">
+                      Đăng nhập ngay
+                    </Button>
+                  </Link>
+                  <Link to="/register" state={{ from: '/support' }}>
+                    <Button size="large">Đăng ký tài khoản</Button>
+                  </Link>
+                </div>
+              </section>
+            ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
                 <div
                   style={{

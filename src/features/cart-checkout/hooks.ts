@@ -62,6 +62,8 @@ export function useCreateOrder() {
     onSuccess: (created) => {
       queryClient.setQueryData(cartCheckoutKeys.checkoutOrder(created.order.order_code), created)
       void queryClient.invalidateQueries({ queryKey: ['my-orders'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'orders'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
     },
   })
 }
@@ -73,6 +75,8 @@ export function useSimulatePaymentSuccess(orderCode: string) {
     onSuccess: (updated) => {
       queryClient.setQueryData(cartCheckoutKeys.checkoutOrder(orderCode), updated)
       void queryClient.invalidateQueries({ queryKey: ['my-orders'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'orders'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
     },
   })
 }
@@ -84,6 +88,7 @@ export function useExpirePaymentLink(orderCode: string) {
     onSuccess: (updated) => {
       queryClient.setQueryData(cartCheckoutKeys.checkoutOrder(orderCode), updated)
       void queryClient.invalidateQueries({ queryKey: ['my-orders'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'orders'] })
     },
   })
 }
@@ -95,6 +100,7 @@ export function useRecreatePaymentLink(orderCode: string) {
     onSuccess: (updated) => {
       queryClient.setQueryData(cartCheckoutKeys.checkoutOrder(orderCode), updated)
       void queryClient.invalidateQueries({ queryKey: ['my-orders'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'orders'] })
     },
   })
 }

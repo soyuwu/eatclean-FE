@@ -17,6 +17,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { useAdminContext } from '../../../shared/admin/AdminContext'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import { formatDateTimeVn, formatDateVn, formatVnd } from '../../../shared/utils/format'
+import { useProductionPacking } from '../../admin-production-packing/hooks'
 import { toIsoDate } from '../../meal-catalog/schedule'
 import {
   useApprovePo,
@@ -69,12 +70,6 @@ const MOVEMENT_REASON_LABEL: Record<StockMovement['reason'], string> = {
   DISCARD_DAMAGED: 'Hủy hư hỏng',
 }
 
-const BATCH_OPTIONS = [
-  { value: 'pb-1', label: 'Mẻ Cá hồi áp chảo (1.00x · 68 suất)' },
-  { value: 'pb-2', label: 'Mẻ Ức gà nướng thảo mộc (1.00x · 74 suất)' },
-  { value: 'pb-3', label: 'Mẻ Bò thăn áp chảo tiêu đen (1.50x · 36 suất)' },
-]
-
 export function AdminProcurementInventoryView({
   deliveryDate,
   searchKeyword = '',
@@ -85,6 +80,7 @@ export function AdminProcurementInventoryView({
   const isWarehouse = hasRole('WAREHOUSE')
 
   const query = useProcurementInventory()
+  const productionQuery = useProductionPacking(deliveryDate)
   const approvePoMutation = useApprovePo()
   const sendPoMutation = useSendPo()
   const receivePoMutation = useReceivePo()
@@ -124,9 +120,25 @@ export function AdminProcurementInventoryView({
   const [manualPoForm] = Form.useForm<CreateManualPoPayload>()
   const [pdfPreviewPo, setPdfPreviewPo] = useState<PurchaseOrderDetail | null>(null)
 
+  const batchOptions = useMemo(() => {
+    const batches = productionQuery.data?.batches ?? []
+    return batches.map((b) => ({
+      value: b.id,
+      label: `Mẻ ${b.dish_name} (${b.portion_factor.toFixed(2)}x · ${b.planned_portions} suất)`,
+    }))
+  }, [productionQuery.data?.batches])
+
   const [issueLot, setIssueLot] = useState<InventoryLot | null>(null)
-  const [issueBatchId, setIssueBatchId] = useState<string>('pb-2')
+  const [issueBatchId, setIssueBatchId] = useState<string>('')
   const [issueQty, setIssueQty] = useState<number>(1)
+
+  useEffect(() => {
+    if (batchOptions.length > 0 && !batchOptions.some((o) => o.value === issueBatchId)) {
+      setIssueBatchId(batchOptions[0].value)
+    } else if (batchOptions.length === 0) {
+      setIssueBatchId('')
+    }
+  }, [batchOptions, issueBatchId])
 
   const [discardLot, setDiscardLot] = useState<InventoryLot | null>(null)
   const [discardReason, setDiscardReason] = useState<'DISCARD_EXPIRED' | 'DISCARD_DAMAGED'>(
@@ -1430,6 +1442,7 @@ export function AdminProcurementInventoryView({
         onOk={() => void handleIssueFefo()}
         okText="Xác nhận xuất bếp"
         cancelText="Hủy"
+        okButtonProps={{ disabled: !issueBatchId }}
         confirmLoading={issueFefoMutation.isPending}
       >
         {issueLot && (
@@ -1443,14 +1456,22 @@ export function AdminProcurementInventoryView({
             </div>
             <div>
               <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
-                Gắn lệnh sản xuất bếp
+                Gắn lệnh sản xuất bếp (Ngày {formatDateVn(deliveryDate)})
               </div>
               <Select
-                value={issueBatchId}
+                value={issueBatchId || undefined}
                 onChange={setIssueBatchId}
-                options={BATCH_OPTIONS}
+                options={batchOptions}
+                placeholder="Chưa có mẻ nấu cho ngày giao đang chọn"
+                notFoundContent="Không có mẻ sản xuất nào cho ngày giao này"
                 style={{ width: '100%' }}
               />
+              {batchOptions.length === 0 && (
+                <div style={{ color: '#9A5B00', fontSize: 12, marginTop: 4 }}>
+                  Ngày {formatDateVn(deliveryDate)} chưa có mẻ sản xuất — vui lòng chọn ngày giao có
+                  kế hoạch sản xuất trên thanh Topbar.
+                </div>
+              )}
             </div>
             <div>
               <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { App as AntdApp, Button, Checkbox, Input, Select, Skeleton } from 'antd'
+import { DEMO_CUSTOMER_USER_ID } from '../../../shared/admin/mockSync'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import { formatDateVn, formatVnd } from '../../../shared/utils/format'
+import { useAuthSession } from '../../auth-account'
 import {
   useBankOptions,
   useComplaintEligibleDeliveries,
@@ -32,7 +34,10 @@ export function ComplaintFormSection({
   const { message } = AntdApp.useApp()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
-  const deliveriesQuery = useComplaintEligibleDeliveries()
+  const sessionQuery = useAuthSession()
+  const isDemoCustomer = sessionQuery.data?.user.id === DEMO_CUSTOMER_USER_ID
+
+  const deliveriesQuery = useComplaintEligibleDeliveries(Boolean(sessionQuery.data))
   const submitComplaintMutation = useSubmitComplaint()
   const banks = useBankOptions()
 
@@ -46,8 +51,12 @@ export function ComplaintFormSection({
   const [description, setDescription] = useState('')
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string>('')
   const [bankBin, setBankBin] = useState<string>('970436')
-  const [accountNo, setAccountNo] = useState<string>('0071000456789')
-  const [accountName, setAccountName] = useState<string>('NGUYEN MINH ANH')
+  const [accountNo, setAccountNo] = useState<string>(() =>
+    isDemoCustomer ? '0071000456789' : '',
+  )
+  const [accountName, setAccountName] = useState<string>(() =>
+    isDemoCustomer ? 'NGUYEN MINH ANH' : '',
+  )
 
   useEffect(() => {
     if (initialDeliveryCode) {

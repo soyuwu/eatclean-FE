@@ -1,16 +1,28 @@
 import { useEffect, useMemo, useState } from 'react'
-import { App as AntdApp, Button, Empty, Input, Modal, Skeleton, Table, Tooltip } from 'antd'
+import {
+  App as AntdApp,
+  Button,
+  Empty,
+  Input,
+  Modal,
+  Select,
+  Skeleton,
+  Table,
+  Tooltip,
+} from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { maskBankAccountNo, useAdminContext } from '../../../shared/admin/AdminContext'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import type { StatusTone } from '../../../shared/ui'
 import { formatDateTimeVn, formatVnd } from '../../../shared/utils/format'
+import { VIETNAM_BANKS } from '../../customer-support/mock'
 import {
   useAdminRefunds,
   useApproveAdminRefund,
   useReconcileAdminRefund,
   useRejectAdminRefund,
   useRetryFailedAdminRefund,
+  useUpdateAdminSupportCaseBankAccount,
 } from '../hooks'
 import type { AdminRefundRecord, RefundStatus } from '../types'
 import { computeDynamicAlreadyRefunded } from '../utils'
@@ -47,6 +59,7 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
   const retryMutation = useRetryFailedAdminRefund()
   const rejectMutation = useRejectAdminRefund()
   const reconcileMutation = useReconcileAdminRefund()
+  const updateBankMutation = useUpdateAdminSupportCaseBankAccount()
 
   const refunds = refundsQuery.data ?? []
 
@@ -54,6 +67,10 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
   const [selectedId, setSelectedId] = useState<string>('')
   const [rejectModalOpen, setRejectModalOpen] = useState(false)
   const [rejectReason, setRejectReason] = useState('')
+  const [bankModalOpen, setBankModalOpen] = useState(false)
+  const [editBankBin, setEditBankBin] = useState('970436')
+  const [editAccountNo, setEditAccountNo] = useState('')
+  const [editAccountName, setEditAccountName] = useState('')
 
   const filteredRefunds = useMemo(() => {
     const q = searchKeyword.trim().toLowerCase()
@@ -194,6 +211,34 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
       message.success(`Đã xác nhận chuyển khoản hoàn tất cho ${selectedRefund.refund_code}.`)
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không thể xác nhận chuyển khoản')
+    }
+  }
+
+  const openBankModal = () => {
+    if (!selectedRefund) return
+    setEditBankBin(selectedRefund.bank_bin || '970436')
+    setEditAccountNo(selectedRefund.account_no || '')
+    setEditAccountName(selectedRefund.account_name || '')
+    setBankModalOpen(true)
+  }
+
+  const handleSaveRefundBank = async () => {
+    if (!selectedRefund) return
+    if (!editBankBin || !editAccountNo.trim() || !editAccountName.trim()) {
+      message.warning('Vui lòng nhập đầy đủ ngân hàng, số tài khoản và tên chủ tài khoản.')
+      return
+    }
+    try {
+      await updateBankMutation.mutateAsync({
+        support_case_id: selectedRefund.support_case_id,
+        refund_bank_bin: editBankBin,
+        refund_account_no: editAccountNo.trim(),
+        refund_account_name: editAccountName.trim().toUpperCase(),
+      })
+      message.success(`Đã cập nhật tài khoản nhận hoàn cho ${selectedRefund.refund_code}.`)
+      setBankModalOpen(false)
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'Không thể cập nhật tài khoản')
     }
   }
 
@@ -441,6 +486,19 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
                   <Tooltip
                     title={
                       !canApproveRefund
+                        ? 'Theo phân quyền vận hành, chỉ nhân viên CSKH được cập nhật tài khoản nhận hoàn'
+                        : undefined
+                    }
+                  >
+                    <span>
+                      <Button block disabled={!canApproveRefund} onClick={openBankModal}>
+                        Cập nhật tài khoản nhận hoàn
+                      </Button>
+                    </span>
+                  </Tooltip>
+                  <Tooltip
+                    title={
+                      !canApproveRefund
                         ? 'Theo phân quyền vận hành, chỉ nhân viên CSKH được từ chối hoàn tiền'
                         : undefined
                     }
@@ -478,6 +536,19 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
                         onClick={() => void handleRetryFailed()}
                       >
                         Thử gửi chi hoàn lại
+                      </Button>
+                    </span>
+                  </Tooltip>
+                  <Tooltip
+                    title={
+                      !canApproveRefund
+                        ? 'Chỉ nhân viên CSKH được phép cập nhật tài khoản nhận hoàn'
+                        : undefined
+                    }
+                  >
+                    <span>
+                      <Button block disabled={!canApproveRefund} onClick={openBankModal}>
+                        Cập nhật tài khoản nhận hoàn
                       </Button>
                     </span>
                   </Tooltip>
@@ -546,6 +617,36 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
           placeholder="Nhập lý do từ chối..."
           style={{ marginTop: 8 }}
         />
+      </Modal>
+
+      <Modal
+        title={`Cập nhật tài khoản nhận hoàn · ${selectedRefund?.refund_code ?? ''}`}
+        open={bankModalOpen}
+        onCancel={() => setBankModalOpen(false)}
+        onOk={() => void handleSaveRefundBank()}
+        okText="Lưu tài khoản"
+        cancelText="Hủy"
+        confirmLoading={updateBankMutation.isPending}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 8 }}>
+          <Select
+            value={editBankBin}
+            onChange={(val: string) => setEditBankBin(val)}
+            options={VIETNAM_BANKS.map((b) => ({ value: b.bank_bin, label: b.label }))}
+            placeholder="Chọn ngân hàng"
+          />
+          <Input
+            className="tabular-nums"
+            value={editAccountNo}
+            onChange={(e) => setEditAccountNo(e.target.value)}
+            placeholder="Số tài khoản ngân hàng"
+          />
+          <Input
+            value={editAccountName}
+            onChange={(e) => setEditAccountName(e.target.value.toUpperCase())}
+            placeholder="TÊN CHỦ TÀI KHOẢN (KHÔNG DẤU)"
+          />
+        </div>
       </Modal>
     </QueryStateBoundary>
   )

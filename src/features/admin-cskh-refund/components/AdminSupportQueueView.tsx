@@ -6,6 +6,7 @@ import {
   Image,
   Input,
   Radio,
+  Select,
   Skeleton,
   Tabs,
   Tooltip,
@@ -13,11 +14,13 @@ import {
 import { maskBankAccountNo, useAdminContext } from '../../../shared/admin/AdminContext'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import { formatDateTimeVn, formatVnd } from '../../../shared/utils/format'
+import { VIETNAM_BANKS } from '../../customer-support/mock'
 import {
   useAdminConsultations,
   useAdminSupportCases,
   useReplyAdminConsultation,
   useResolveAdminSupportCase,
+  useUpdateAdminSupportCaseBankAccount,
 } from '../hooks'
 import type {
   AdminSupportCaseRecord,
@@ -40,6 +43,10 @@ const CASE_TYPE_LABEL: Record<SupportCaseType, string> = {
 
 const REASON_CODE_LABEL: Record<string, string> = {
   MISSING_ITEM: 'Thiếu món trong túi',
+  WRONG_ITEM: 'Giao sai món',
+  DAMAGED: 'Hộp bị hư hỏng / đổ vỡ',
+  QUALITY: 'Chất lượng món ăn chưa đạt',
+  OTHER: 'Lý do khác',
   DAMAGED_BOX: 'Hộp bị vỡ / đổ',
   WRONG_DISH: 'Giao sai món',
   QUALITY_ISSUE: 'Chất lượng món ăn',
@@ -57,6 +64,7 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
 
   const casesQuery = useAdminSupportCases()
   const resolveCaseMutation = useResolveAdminSupportCase()
+  const updateBankMutation = useUpdateAdminSupportCaseBankAccount()
 
   const consultationsQuery = useAdminConsultations()
   const replyConsultationMutation = useReplyAdminConsultation()
@@ -70,6 +78,9 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
   const [selectedCaseId, setSelectedCaseId] = useState<string>('')
   const [failedReason, setFailedReason] = useState<DeliveryFailedReasonCode>('CARRIER_FAULT')
   const [resolutionNote, setResolutionNote] = useState('')
+  const [caseBankBin, setCaseBankBin] = useState<string>('970436')
+  const [caseAccountNo, setCaseAccountNo] = useState<string>('')
+  const [caseAccountName, setCaseAccountName] = useState<string>('')
 
   // Tab 2: Consultation tickets state
   const [consStatusFilter, setConsStatusFilter] = useState<'ALL' | 'OPEN' | 'ANSWERED'>('ALL')
@@ -103,6 +114,14 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
     [filteredCases, selectedCaseId],
   )
 
+  useEffect(() => {
+    if (activeCase) {
+      setCaseBankBin(activeCase.refund_bank_bin ?? '970436')
+      setCaseAccountNo(activeCase.refund_account_no ?? '')
+      setCaseAccountName(activeCase.refund_account_name ?? '')
+    }
+  }, [activeCase?.id, activeCase?.refund_bank_bin, activeCase?.refund_account_no, activeCase?.refund_account_name])
+
   const filteredConsultations = useMemo(() => {
     const q = searchKeyword.trim().toLowerCase()
     return consultations.filter((t) => {
@@ -133,6 +152,25 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
     [filteredConsultations, selectedTicketId],
   )
 
+  const handleSaveCaseBank = async () => {
+    if (!activeCase) return
+    if (!caseBankBin || !caseAccountNo.trim() || !caseAccountName.trim()) {
+      message.warning('Vui lòng nhập đủ ngân hàng, số tài khoản và tên chủ tài khoản.')
+      return
+    }
+    try {
+      await updateBankMutation.mutateAsync({
+        support_case_id: activeCase.id,
+        refund_bank_bin: caseBankBin,
+        refund_account_no: caseAccountNo.trim(),
+        refund_account_name: caseAccountName.trim().toUpperCase(),
+      })
+      message.success(`Đã cập nhật tài khoản nhận hoàn cho hồ sơ ${activeCase.case_code}.`)
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'Không thể cập nhật tài khoản nhận hoàn')
+    }
+  }
+
   const handleResolveCase = async (
     decision: 'ACCEPT_REFUND' | 'RESOLVE_NO_REFUND' | 'REJECT_COMPLAINT',
   ) => {
@@ -144,6 +182,16 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
         delivery_failed_reason:
           activeCase.case_type === 'DELIVERY_FAILED' ? failedReason : undefined,
         note: resolutionNote.trim() || undefined,
+        refund_bank_bin:
+          decision === 'ACCEPT_REFUND' ? caseBankBin || activeCase.refund_bank_bin || undefined : undefined,
+        refund_account_no:
+          decision === 'ACCEPT_REFUND'
+            ? caseAccountNo.trim() || activeCase.refund_account_no || undefined
+            : undefined,
+        refund_account_name:
+          decision === 'ACCEPT_REFUND'
+            ? caseAccountName.trim().toUpperCase() || activeCase.refund_account_name || undefined
+            : undefined,
       })
       if (decision === 'ACCEPT_REFUND') {
         message.success(`Đã chấp nhận ${activeCase.case_code} và tạo lệnh hoàn tiền chờ duyệt.`)
@@ -512,6 +560,64 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
                               </div>
                             )}
 
+                            {!activeCase.refund_account_no && (
+                              <div
+                                style={{
+                                  padding: 12,
+                                  borderRadius: 10,
+                                  backgroundColor: 'var(--ec-warning-soft)',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: 8,
+                                }}
+                              >
+                                <div style={{ fontSize: 12.5, fontWeight: 700, color: '#9A5B00' }}>
+                                  Hồ sơ chưa có tài khoản nhận hoàn — nhập thông tin khách cung cấp
+                                  trước khi tạo lệnh hoàn tiền
+                                </div>
+                                <Select
+                                  value={caseBankBin}
+                                  onChange={(val: string) => setCaseBankBin(val)}
+                                  options={VIETNAM_BANKS.map((b) => ({
+                                    value: b.bank_bin,
+                                    label: b.label,
+                                  }))}
+                                  disabled={!canHandleSupport}
+                                />
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                                  <Input
+                                    className="tabular-nums"
+                                    value={caseAccountNo}
+                                    onChange={(e) => setCaseAccountNo(e.target.value)}
+                                    placeholder="Số tài khoản ngân hàng"
+                                    disabled={!canHandleSupport}
+                                  />
+                                  <Input
+                                    value={caseAccountName}
+                                    onChange={(e) =>
+                                      setCaseAccountName(e.target.value.toUpperCase())
+                                    }
+                                    placeholder="TÊN CHỦ TÀI KHOẢN"
+                                    disabled={!canHandleSupport}
+                                  />
+                                </div>
+                                <div>
+                                  <Button
+                                    size="small"
+                                    disabled={
+                                      !canHandleSupport ||
+                                      !caseAccountNo.trim() ||
+                                      !caseAccountName.trim()
+                                    }
+                                    loading={updateBankMutation.isPending}
+                                    onClick={() => void handleSaveCaseBank()}
+                                  >
+                                    Lưu tài khoản nhận hoàn
+                                  </Button>
+                                </div>
+                              </div>
+                            )}
+
                             <Input.TextArea
                               rows={2}
                               value={resolutionNote}
@@ -545,13 +651,26 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
                                   title={
                                     !canHandleSupport
                                       ? 'Chỉ nhân viên CSKH được phép xử lý hồ sơ hỗ trợ'
-                                      : undefined
+                                      : !(
+                                            caseAccountNo.trim() &&
+                                            caseAccountName.trim() &&
+                                            caseBankBin
+                                          )
+                                        ? 'Cần nhập đầy đủ tài khoản nhận hoàn trước khi tạo lệnh chi hoàn'
+                                        : undefined
                                   }
                                 >
                                   <span>
                                     <Button
                                       type="primary"
-                                      disabled={!canHandleSupport}
+                                      disabled={
+                                        !canHandleSupport ||
+                                        !(
+                                          caseBankBin &&
+                                          caseAccountNo.trim() &&
+                                          caseAccountName.trim()
+                                        )
+                                      }
                                       loading={resolveCaseMutation.isPending}
                                       onClick={() => void handleResolveCase('ACCEPT_REFUND')}
                                     >
@@ -587,18 +706,33 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
                         )}
 
                         {activeCase.status === 'OPEN' && activeCase.has_active_refund && (
-                          <div
-                            style={{
-                              padding: '10px 14px',
-                              borderRadius: 10,
-                              backgroundColor: 'var(--ec-primary-soft)',
-                              color: 'var(--ec-primary)',
-                              fontSize: 13,
-                              fontWeight: 600,
-                            }}
-                          >
-                            Đã tạo lệnh hoàn tiền cho hồ sơ này — vui lòng duyệt chi tại màn hình
-                            Duyệt hoàn tiền.
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                            <div
+                              style={{
+                                padding: '10px 14px',
+                                borderRadius: 10,
+                                backgroundColor: 'var(--ec-primary-soft)',
+                                color: 'var(--ec-primary)',
+                                fontSize: 13,
+                                fontWeight: 600,
+                              }}
+                            >
+                              Đã có lệnh hoàn tiền đang hoạt động cho hồ sơ này — vui lòng duyệt
+                              chi tại màn hình Duyệt hoàn tiền (không tạo lệnh trùng).
+                            </div>
+                            {activeCase.case_type === 'COMPLAINT' && (
+                              <div>
+                                <Button
+                                  danger
+                                  size="small"
+                                  disabled={!canHandleSupport}
+                                  loading={resolveCaseMutation.isPending}
+                                  onClick={() => void handleResolveCase('REJECT_COMPLAINT')}
+                                >
+                                  Từ chối khiếu nại &amp; Hủy lệnh hoàn chờ
+                                </Button>
+                              </div>
+                            )}
                           </div>
                         )}
                       </section>

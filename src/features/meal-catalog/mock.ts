@@ -482,7 +482,7 @@ export const MOCK_DISHES: DishDetail[] = [
 
 const WEEKDAY_LABELS = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu']
 
-function buildThreeWeeklyMenus(): WeeklyMenuDetail[] {
+export function buildWeeklyMenus(): WeeklyMenuDetail[] {
   const today = new Date()
   const currentMonday =
     today.getDay() === 0 || today.getDay() === 6
@@ -490,9 +490,10 @@ function buildThreeWeeklyMenus(): WeeklyMenuDetail[] {
       : getMondayOfWeek(today)
 
   const weekSpecs: { offset: number; prefix: string }[] = [
-    { offset: -1, prefix: 'Tuần trước' },
     { offset: 0, prefix: 'Tuần hiện tại' },
     { offset: 1, prefix: 'Tuần sau' },
+    { offset: 2, prefix: 'Tuần +2' },
+    { offset: 3, prefix: 'Tuần +3' },
   ]
 
   return weekSpecs.map(({ offset, prefix }, idx) => {
@@ -553,7 +554,7 @@ function buildThreeWeeklyMenus(): WeeklyMenuDetail[] {
 export function buildMockCatalog(): MealCatalogResponse {
   return {
     packages: MOCK_PACKAGES,
-    weekly_menus: buildThreeWeeklyMenus(),
+    weekly_menus: buildWeeklyMenus(),
     allergens: MOCK_ALLERGENS,
     delivery_zones: MOCK_CATALOG_ZONES,
   }

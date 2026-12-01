@@ -1,3 +1,8 @@
+import {
+  DEMO_CUSTOMER_USER_ID,
+  readAdminCatalogIfPresent,
+  syncAuthUserToAdminCatalog,
+} from '../../shared/admin/mockSync'
 import { apiRequest, isMockEnabled, mockDelay } from '../../shared/api/client'
 import {
   DEMO_ACCOUNT_PRESETS,
@@ -49,7 +54,33 @@ function writeStorage<T>(key: string, value: T): void {
 }
 
 function getMockUsers(): User[] {
-  return readStorage<User[]>(STORAGE_USERS_KEY, MOCK_USERS)
+  const storedAuthUsers = readStorage<User[]>(STORAGE_USERS_KEY, MOCK_USERS)
+  const adminCatalog = readAdminCatalogIfPresent()
+  if (!adminCatalog) return storedAuthUsers
+
+  const byId = new Map<string, User>()
+  for (const u of storedAuthUsers) {
+    byId.set(u.id, u)
+  }
+  for (const au of adminCatalog.users) {
+    byId.set(au.id, {
+      id: au.id,
+      role_id: MOCK_ROLES[au.role_code]?.id ?? MOCK_ROLES.CUSTOMER.id,
+      email: au.email,
+      full_name: au.full_name,
+      phone: au.phone,
+      status: au.status,
+    })
+  }
+  return Array.from(byId.values())
+}
+
+function getEffectiveDeliveryZones(): DeliveryZone[] {
+  const adminCatalog = readAdminCatalogIfPresent()
+  if (adminCatalog && adminCatalog.delivery_zones.length > 0) {
+    return adminCatalog.delivery_zones
+  }
+  return MOCK_DELIVERY_ZONES
 }
 
 function findRoleById(roleId: string): Role {
@@ -58,7 +89,22 @@ function findRoleById(roleId: string): Role {
 }
 
 function getMockSession(): AuthSession | null {
-  return readStorage<AuthSession | null>(STORAGE_SESSION_KEY, null)
+  const session = readStorage<AuthSession | null>(STORAGE_SESSION_KEY, null)
+  if (!session) return null
+  const freshUser = getMockUsers().find((u) => u.id === session.user.id)
+  if (freshUser && freshUser.status !== 'ACTIVE') {
+    try {
+      window.localStorage.removeItem(STORAGE_SESSION_KEY)
+    } catch {
+      // ignore
+    }
+    return null
+  }
+  if (freshUser) {
+    const freshRole = findRoleById(freshUser.role_id)
+    return { ...session, user: freshUser, role: freshRole }
+  }
+  return session
 }
 
 export function getDemoAccountPresets(): DemoAccountPreset[] {
@@ -119,9 +165,10 @@ export async function register(payload: RegisterRequest): Promise<AuthSession> {
       status: 'ACTIVE',
     }
     writeStorage(STORAGE_USERS_KEY, [...users, newUser])
+    syncAuthUserToAdminCatalog(newUser)
 
     const newProfile: CustomerProfile = {
-      id: `01937003-0000-7000-8000-${Date.now().toString().slice(-12)}`,
+      id: `profile-${newUser.id}`,
       user_id: newUser.id,
       gender: null,
       birth_date: null,
@@ -185,7 +232,7 @@ export async function logout(): Promise<void> {
 export async function getDeliveryZones(signal?: AbortSignal): Promise<DeliveryZone[]> {
   if (isMockEnabled()) {
     await mockDelay(200, signal)
-    return MOCK_DELIVERY_ZONES
+    return getEffectiveDeliveryZones()
   }
   return apiRequest<DeliveryZone[]>('/delivery-zones', { signal })
 }
@@ -197,16 +244,37 @@ export async function getAccountOverview(signal?: AbortSignal): Promise<AccountO
     if (!session) return null
 
     const isCustomer = session.role.code === 'CUSTOMER'
-    const storedProfile = readStorage<CustomerProfile>(
-      STORAGE_PROFILE_KEY,
-      INITIAL_CUSTOMER_PROFILE,
+    const isDemoCustomer = session.user.id === DEMO_CUSTOMER_USER_ID
+    const storedProfile = readStorage<CustomerProfile | null>(STORAGE_PROFILE_KEY, null)
+
+    let profile: CustomerProfile | null = null
+    if (isCustomer) {
+      if (storedProfile && storedProfile.user_id === session.user.id) {
+        profile = storedProfile
+      } else if (isDemoCustomer) {
+        profile = INITIAL_CUSTOMER_PROFILE
+      } else {
+        profile = {
+          id: `profile-${session.user.id}`,
+          user_id: session.user.id,
+          gender: null,
+          birth_date: null,
+          height_cm: null,
+          weight_kg: null,
+          activity_level: null,
+          goal: null,
+        }
+      }
+    }
+
+    const storedAddresses = readStorage<CustomerAddress[]>(
+      STORAGE_ADDRESSES_KEY,
+      isDemoCustomer ? INITIAL_CUSTOMER_ADDRESSES : [],
     )
-    const profile: CustomerProfile | null = isCustomer
-      ? { ...storedProfile, user_id: session.user.id }
-      : null
-    const addresses = isCustomer
-      ? readStorage<CustomerAddress[]>(STORAGE_ADDRESSES_KEY, INITIAL_CUSTOMER_ADDRESSES)
-      : []
+    const addresses =
+      isCustomer && profile
+        ? storedAddresses.filter((a) => a.customer_profile_id === profile.id)
+        : []
 
     return {
       user: session.user,
@@ -236,6 +304,7 @@ export async function updateUserProfile(payload: UpdateUserProfileRequest): Prom
 
     const users = getMockUsers().map((u) => (u.id === updatedUser.id ? updatedUser : u))
     writeStorage(STORAGE_USERS_KEY, users)
+    syncAuthUserToAdminCatalog(updatedUser)
     return updatedUser
   }
 
@@ -273,30 +342,38 @@ export async function updateCustomerProfile(
 export async function createAddress(payload: AddressUpsertRequest): Promise<CustomerAddress> {
   if (isMockEnabled()) {
     await mockDelay(250)
-    const zone = MOCK_DELIVERY_ZONES.find((z) => z.id === payload.delivery_zone_id)
+    const session = getMockSession()
+    const zone = getEffectiveDeliveryZones().find((z) => z.id === payload.delivery_zone_id)
     if (!zone || !zone.is_active) {
       throw new Error('Khu vực này hiện nằm ngoài phạm vi giao hàng tại TP.HCM.')
     }
-    const profile = readStorage<CustomerProfile>(STORAGE_PROFILE_KEY, INITIAL_CUSTOMER_PROFILE)
+    const isDemo = session?.user.id === DEMO_CUSTOMER_USER_ID
+    const profileId = session
+      ? isDemo
+        ? INITIAL_CUSTOMER_PROFILE.id
+        : `profile-${session.user.id}`
+      : INITIAL_CUSTOMER_PROFILE.id
     const current = readStorage<CustomerAddress[]>(
       STORAGE_ADDRESSES_KEY,
-      INITIAL_CUSTOMER_ADDRESSES,
+      isDemo ? INITIAL_CUSTOMER_ADDRESSES : [],
     )
-    const shouldBeDefault = payload.is_default || current.length === 0
-    const nextList = shouldBeDefault
-      ? current.map((addr) => ({ ...addr, is_default: false }))
-      : [...current]
+    const userAddrs = current.filter((a) => a.customer_profile_id === profileId)
+    const otherAddrs = current.filter((a) => a.customer_profile_id !== profileId)
+    const shouldBeDefault = payload.is_default || userAddrs.length === 0
+    const nextUserList = shouldBeDefault
+      ? userAddrs.map((addr) => ({ ...addr, is_default: false }))
+      : [...userAddrs]
 
     const created: CustomerAddress = {
       id: `01937004-0000-7000-8000-${Date.now().toString().slice(-12)}`,
-      customer_profile_id: profile.id,
+      customer_profile_id: profileId,
       delivery_zone_id: payload.delivery_zone_id,
       recipient_name: payload.recipient_name.trim(),
       phone: payload.phone.trim(),
       address_line: payload.address_line.trim(),
       is_default: shouldBeDefault,
     }
-    writeStorage(STORAGE_ADDRESSES_KEY, [created, ...nextList])
+    writeStorage(STORAGE_ADDRESSES_KEY, [created, ...nextUserList, ...otherAddrs])
     return created
   }
 
@@ -312,7 +389,7 @@ export async function updateAddress(
 ): Promise<CustomerAddress> {
   if (isMockEnabled()) {
     await mockDelay(250)
-    const zone = MOCK_DELIVERY_ZONES.find((z) => z.id === payload.delivery_zone_id)
+    const zone = getEffectiveDeliveryZones().find((z) => z.id === payload.delivery_zone_id)
     if (!zone || !zone.is_active) {
       throw new Error('Khu vực này hiện nằm ngoài phạm vi giao hàng tại TP.HCM.')
     }

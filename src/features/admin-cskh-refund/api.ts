@@ -1,6 +1,11 @@
-import { ADMIN_STORAGE_KEYS } from '../../shared/admin/mockSync'
+import {
+  ADMIN_STORAGE_KEYS,
+  recomputeOrderCompletionByCode,
+  syncAdminCaseAndRefundToCustomer,
+  syncAdminOrderCancelToCustomer,
+} from '../../shared/admin/mockSync'
 import { apiRequest, isMockEnabled, mockDelay } from '../../shared/api/client'
-import type { ConsultationTicket } from '../customer-support/components/ConsultationSection'
+import type { ConsultationTicket } from '../customer-support/types'
 import {
   buildSeedAdminOrders,
   buildSeedAdminRefunds,
@@ -13,6 +18,7 @@ import type {
   CancelOrderPayload,
   RejectRefundPayload,
   ResolveSupportCasePayload,
+  UpdateSupportCaseBankPayload,
 } from './types'
 import {
   computeDynamicAlreadyRefunded,
@@ -133,6 +139,11 @@ export async function cancelAdminOrder(payload: CancelOrderPayload): Promise<Adm
       cancel_block_reason: 'Đơn hàng này đã bị hủy.',
     }
 
+    const bankBin = payload.refund_bank_bin?.trim() || null
+    const accountNo = payload.refund_account_no?.trim() || null
+    const accountName = payload.refund_account_name?.trim().toUpperCase() || null
+    const hasCompleteBank = Boolean(bankBin && accountNo && accountName)
+
     const caseId = `01937600-0000-7000-8000-${Date.now().toString().slice(-12)}`
     const caseCode = genCode('HD')
     const newCase: AdminSupportCaseRecord = {
@@ -152,41 +163,16 @@ export async function cancelAdminOrder(payload: CancelOrderPayload): Promise<Adm
       status: 'OPEN',
       description: payload.reason.trim() || 'CSKH hủy cả đơn theo yêu cầu khách trước mốc chốt X−3.',
       image_url: null,
-      refund_bank_bin: null,
-      refund_account_no: null,
-      refund_account_name: null,
+      refund_bank_bin: bankBin,
+      refund_account_no: accountNo,
+      refund_account_name: accountName,
       handled_by_user_id: '01937001-0000-7000-8000-000000000003',
       created_at: nowIso,
       resolved_at: null,
       sla_hours_elapsed: 0,
       estimated_refund_amount: target.payment_amount,
       items: [],
-      has_active_refund: true,
-    }
-
-    const newRefund: AdminRefundRecord = {
-      id: `01937700-0000-7000-8000-${Date.now().toString().slice(-12)}`,
-      support_case_id: caseId,
-      payment_id: target.payment_id,
-      refund_code: genCode('RF'),
-      amount: target.payment_amount,
-      bank_bin: '',
-      account_no: '',
-      account_name: '',
-      payos_payout_id: null,
-      status: 'PENDING',
-      failure_reason: null,
-      approved_by_user_id: null,
-      created_at: nowIso,
-      approved_at: null,
-      refunded_at: null,
-      case_code: caseCode,
-      case_type: 'CANCEL_ADJUST',
-      order_code: target.order.order_code,
-      customer_name: target.order.ship_to_name,
-      payment_amount: target.payment_amount,
-      already_refunded_amount: computeDynamicAlreadyRefunded(refunds, target.payment_id),
-      is_simulated: true,
+      has_active_refund: hasCompleteBank,
     }
 
     writeStorage(
@@ -194,14 +180,42 @@ export async function cancelAdminOrder(payload: CancelOrderPayload): Promise<Adm
       orders.map((o) => (o.order.id === payload.order_id ? updatedOrder : o)),
     )
     writeStorage(ADMIN_CASES_KEY, [newCase, ...cases])
-    writeStorage(ADMIN_REFUNDS_KEY, [newRefund, ...refunds])
 
+    if (hasCompleteBank && bankBin && accountNo && accountName) {
+      const newRefund: AdminRefundRecord = {
+        id: `01937700-0000-7000-8000-${Date.now().toString().slice(-12)}`,
+        support_case_id: caseId,
+        payment_id: target.payment_id,
+        refund_code: genCode('RF'),
+        amount: target.payment_amount,
+        bank_bin: bankBin,
+        account_no: accountNo,
+        account_name: accountName,
+        payos_payout_id: null,
+        status: 'PENDING',
+        failure_reason: null,
+        approved_by_user_id: null,
+        created_at: nowIso,
+        approved_at: null,
+        refunded_at: null,
+        case_code: caseCode,
+        case_type: 'CANCEL_ADJUST',
+        order_code: target.order.order_code,
+        customer_name: target.order.ship_to_name,
+        payment_amount: target.payment_amount,
+        already_refunded_amount: computeDynamicAlreadyRefunded(refunds, target.payment_id),
+        is_simulated: true,
+      }
+      writeStorage(ADMIN_REFUNDS_KEY, [newRefund, ...refunds])
+    }
+
+    syncAdminOrderCancelToCustomer(updatedOrder, newCase)
     return updatedOrder
   }
 
   return apiRequest<AdminOrderRecord>(
     `/admin/orders/${encodeURIComponent(payload.order_id)}/cancel`,
-    { method: 'POST', body: { reason: payload.reason } },
+    { method: 'POST', body: payload },
   )
 }
 
@@ -210,9 +224,79 @@ export async function getAdminSupportCases(
 ): Promise<AdminSupportCaseRecord[]> {
   if (isMockEnabled()) {
     await mockDelay(220, signal)
-    return readOrSeed(ADMIN_CASES_KEY, buildSeedAdminSupportCases)
+    const cases = readOrSeed(ADMIN_CASES_KEY, buildSeedAdminSupportCases)
+    const refunds = readOrSeed(ADMIN_REFUNDS_KEY, buildSeedAdminRefunds)
+    return cases.map((c) => ({
+      ...c,
+      has_active_refund: refunds.some(
+        (r) =>
+          r.support_case_id === c.id &&
+          (r.status === 'PENDING' || r.status === 'PROCESSING' || r.status === 'SUCCEEDED'),
+      ),
+    }))
   }
   return apiRequest<AdminSupportCaseRecord[]>('/admin/support-cases', { signal })
+}
+
+export async function updateAdminSupportCaseBankAccount(
+  payload: UpdateSupportCaseBankPayload,
+): Promise<AdminSupportCaseRecord> {
+  if (isMockEnabled()) {
+    await mockDelay(220)
+    const bankBin = payload.refund_bank_bin.trim()
+    const accountNo = payload.refund_account_no.trim()
+    const accountName = payload.refund_account_name.trim().toUpperCase()
+    if (!bankBin || !accountNo || !accountName) {
+      throw new Error('Vui lòng nhập đầy đủ ngân hàng, số tài khoản và tên chủ tài khoản.')
+    }
+
+    const cases = readOrSeed(ADMIN_CASES_KEY, buildSeedAdminSupportCases)
+    const refunds = readOrSeed(ADMIN_REFUNDS_KEY, buildSeedAdminRefunds)
+    const target = cases.find((c) => c.id === payload.support_case_id)
+    if (!target) throw new Error('Không tìm thấy hồ sơ hỗ trợ.')
+
+    const updatedCase: AdminSupportCaseRecord = {
+      ...target,
+      refund_bank_bin: bankBin,
+      refund_account_no: accountNo,
+      refund_account_name: accountName,
+    }
+    writeStorage(
+      ADMIN_CASES_KEY,
+      cases.map((c) => (c.id === payload.support_case_id ? updatedCase : c)),
+    )
+
+    // Also update any PENDING or FAILED refund bound to this support_case so it can be approved/retried
+    let refundsTouched = false
+    const nextRefunds = refunds.map((r) => {
+      if (r.support_case_id === target.id && (r.status === 'PENDING' || r.status === 'FAILED')) {
+        refundsTouched = true
+        return {
+          ...r,
+          bank_bin: bankBin,
+          account_no: accountNo,
+          account_name: accountName,
+        }
+      }
+      return r
+    })
+    if (refundsTouched) writeStorage(ADMIN_REFUNDS_KEY, nextRefunds)
+
+    syncAdminCaseAndRefundToCustomer(target.id)
+    return updatedCase
+  }
+
+  return apiRequest<AdminSupportCaseRecord>(
+    `/admin/support-cases/${encodeURIComponent(payload.support_case_id)}/refund-account`,
+    {
+      method: 'PUT',
+      body: {
+        refund_bank_bin: payload.refund_bank_bin,
+        refund_account_no: payload.refund_account_no,
+        refund_account_name: payload.refund_account_name,
+      },
+    },
+  )
 }
 
 export async function resolveAdminSupportCase(
@@ -236,18 +320,76 @@ export async function resolveAdminSupportCase(
         ...target,
         status: 'REJECTED',
         resolved_at: nowIso,
+        has_active_refund: false,
         handled_by_user_id: '01937001-0000-7000-8000-000000000003',
       }
+      const nextRefunds = refunds.map((r) =>
+        r.support_case_id === target.id && (r.status === 'PENDING' || r.status === 'FAILED')
+          ? {
+              ...r,
+              status: 'CANCELLED' as const,
+              failure_reason:
+                payload.note?.trim() || 'CSKH đã từ chối khiếu nại — hủy lệnh hoàn tiền liên quan.',
+            }
+          : r,
+      )
+      writeStorage(ADMIN_REFUNDS_KEY, nextRefunds)
     } else if (payload.decision === 'RESOLVE_NO_REFUND') {
       updatedCase = {
         ...target,
         reason_code: payload.delivery_failed_reason ?? target.reason_code,
         status: 'RESOLVED',
         resolved_at: nowIso,
+        has_active_refund: false,
         handled_by_user_id: '01937001-0000-7000-8000-000000000003',
       }
+      const nextRefunds = refunds.map((r) =>
+        r.support_case_id === target.id && (r.status === 'PENDING' || r.status === 'FAILED')
+          ? {
+              ...r,
+              status: 'CANCELLED' as const,
+              failure_reason:
+                payload.note?.trim() || 'Hồ sơ đóng không hoàn tiền — hủy lệnh chi hoàn chờ.',
+            }
+          : r,
+      )
+      writeStorage(ADMIN_REFUNDS_KEY, nextRefunds)
     } else {
-      const alreadyRefunded = computeDynamicAlreadyRefunded(refunds, target.payment_id)
+      const existingActive = refunds.find(
+        (r) =>
+          r.support_case_id === target.id &&
+          (r.status === 'PENDING' || r.status === 'PROCESSING' || r.status === 'SUCCEEDED'),
+      )
+      if (existingActive) {
+        throw new Error(
+          `Hồ sơ ${target.case_code} đã có lệnh hoàn tiền ${existingActive.refund_code} đang hoạt động — không thể tạo trùng.`,
+        )
+      }
+
+      const effectiveBankBin = (payload.refund_bank_bin ?? target.refund_bank_bin ?? '').trim()
+      const effectiveAccountNo = (payload.refund_account_no ?? target.refund_account_no ?? '').trim()
+      const effectiveAccountName = (payload.refund_account_name ?? target.refund_account_name ?? '')
+        .trim()
+        .toUpperCase()
+
+      if (!effectiveBankBin || !effectiveAccountNo || !effectiveAccountName) {
+        throw new Error(
+          'Vui lòng bổ sung đầy đủ tài khoản nhận hoàn tiền của khách trước khi tạo lệnh hoàn tiền.',
+        )
+      }
+
+      // Cancel any old FAILED refund for this support_case before opening the fresh PENDING refund
+      const cleanedRefunds = refunds.map((r) =>
+        r.support_case_id === target.id && r.status === 'FAILED'
+          ? {
+              ...r,
+              status: 'CANCELLED' as const,
+              failure_reason: 'Đã thay thế bằng lệnh hoàn tiền mới sau khi xác minh tài khoản.',
+            }
+          : r,
+      )
+
+      const alreadyRefunded = computeDynamicAlreadyRefunded(cleanedRefunds, target.payment_id)
 
       const newRefund: AdminRefundRecord = {
         id: `01937700-0000-7000-8000-${Date.now().toString().slice(-12)}`,
@@ -255,9 +397,9 @@ export async function resolveAdminSupportCase(
         payment_id: target.payment_id,
         refund_code: genCode('RF'),
         amount: target.estimated_refund_amount,
-        bank_bin: target.refund_bank_bin ?? '',
-        account_no: target.refund_account_no ?? '',
-        account_name: target.refund_account_name ?? '',
+        bank_bin: effectiveBankBin,
+        account_no: effectiveAccountNo,
+        account_name: effectiveAccountName,
         payos_payout_id: null,
         status: 'PENDING',
         failure_reason: null,
@@ -273,11 +415,14 @@ export async function resolveAdminSupportCase(
         already_refunded_amount: alreadyRefunded,
         is_simulated: true,
       }
-      writeStorage(ADMIN_REFUNDS_KEY, [newRefund, ...refunds])
+      writeStorage(ADMIN_REFUNDS_KEY, [newRefund, ...cleanedRefunds])
 
       updatedCase = {
         ...target,
         reason_code: payload.delivery_failed_reason ?? target.reason_code,
+        refund_bank_bin: effectiveBankBin,
+        refund_account_no: effectiveAccountNo,
+        refund_account_name: effectiveAccountName,
         has_active_refund: true,
         handled_by_user_id: '01937001-0000-7000-8000-000000000003',
       }
@@ -287,6 +432,10 @@ export async function resolveAdminSupportCase(
       ADMIN_CASES_KEY,
       cases.map((c) => (c.id === payload.support_case_id ? updatedCase : c)),
     )
+    syncAdminCaseAndRefundToCustomer(target.id)
+    if (payload.decision === 'RESOLVE_NO_REFUND' && target.case_type === 'DELIVERY_FAILED') {
+      recomputeOrderCompletionByCode(target.order_code)
+    }
     return updatedCase
   }
 
@@ -379,6 +528,7 @@ export async function approveAdminRefund(refund_id: string): Promise<AdminRefund
       ADMIN_REFUNDS_KEY,
       refunds.map((r) => (r.id === refund_id ? updated : r)),
     )
+    syncAdminCaseAndRefundToCustomer(target.support_case_id)
     return updated
   }
 
@@ -396,6 +546,9 @@ export async function retryFailedAdminRefund(refund_id: string): Promise<AdminRe
     if (!target) throw new Error('Không tìm thấy lệnh chi hoàn.')
     if (target.status !== 'FAILED') {
       throw new Error('Chỉ lệnh chi hoàn lỗi mới có thể thử gửi chi lại.')
+    }
+    if (!target.bank_bin || !target.account_no || !target.account_name) {
+      throw new Error('Thiếu thông tin tài khoản nhận hoàn tiền của khách hàng.')
     }
     const dynamicAlreadyRefunded = computeDynamicAlreadyRefunded(
       refunds,
@@ -418,6 +571,7 @@ export async function retryFailedAdminRefund(refund_id: string): Promise<AdminRe
       ADMIN_REFUNDS_KEY,
       refunds.map((r) => (r.id === refund_id ? updated : r)),
     )
+    syncAdminCaseAndRefundToCustomer(target.support_case_id)
     return updated
   }
 
@@ -464,6 +618,7 @@ export async function rejectAdminRefund(
           : c,
       ),
     )
+    syncAdminCaseAndRefundToCustomer(target.support_case_id)
     return updated
   }
 
@@ -499,6 +654,8 @@ export async function reconcileAdminRefund(refund_id: string): Promise<AdminRefu
           : c,
       ),
     )
+    syncAdminCaseAndRefundToCustomer(target.support_case_id)
+    recomputeOrderCompletionByCode(target.order_code)
     return updated
   }
 

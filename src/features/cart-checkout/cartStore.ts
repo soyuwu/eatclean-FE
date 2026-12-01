@@ -85,6 +85,17 @@ export function removeShoppingCartItem(itemId: string): void {
   writeShoppingCart(current.filter((item) => item.id !== itemId))
 }
 
+export function clearShoppingCart(): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem(CART_ITEMS_STORAGE_KEY)
+    window.localStorage.removeItem('eatclean_selected_plan_draft_v1')
+    emitCartChanged()
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function useShoppingCart() {
   const [items, setItems] = useState<ShoppingCartItem[]>(() => readShoppingCart())
 

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { clearShoppingCart } from '../cart-checkout/cartStore'
 import {
   createAddress,
   deleteAddress,
@@ -99,6 +100,7 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => logout(),
     onSuccess: () => {
+      clearShoppingCart()
       queryClient.setQueryData(authAccountKeys.session, null)
       queryClient.setQueryData(authAccountKeys.overview, null)
       queryClient.removeQueries({ queryKey: ['my-orders'] })

@@ -118,6 +118,30 @@
 @media (min-width: 1360px) {
   .ec-kpi-grid {
     grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .ec-kpi-card {
+    padding: 12px;
+  }
+
+  .ec-kpi-value {
+    font-size: 18px;
+    line-height: 24px;
+  }
+}
+
+@media (min-width: 1560px) {
+  .ec-kpi-grid {
     gap: 12px;
+  }
+
+  .ec-kpi-card {
+    padding: 14px;
+  }
+
+  .ec-kpi-value {
+    font-size: 20px;
+    line-height: 26px;
   }
 }

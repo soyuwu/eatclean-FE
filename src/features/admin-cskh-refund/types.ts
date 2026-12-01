@@ -50,6 +50,9 @@ export interface AdminRefundRecord extends Refund {
 export interface CancelOrderPayload {
   order_id: string
   reason: string
+  refund_bank_bin?: string
+  refund_account_no?: string
+  refund_account_name?: string
 }
 
 export interface ResolveSupportCasePayload {
@@ -57,6 +60,16 @@ export interface ResolveSupportCasePayload {
   decision: 'ACCEPT_REFUND' | 'RESOLVE_NO_REFUND' | 'REJECT_COMPLAINT'
   delivery_failed_reason?: DeliveryFailedReasonCode
   note?: string
+  refund_bank_bin?: string
+  refund_account_no?: string
+  refund_account_name?: string
+}
+
+export interface UpdateSupportCaseBankPayload {
+  support_case_id: string
+  refund_bank_bin: string
+  refund_account_no: string
+  refund_account_name: string
 }
 
 export interface RejectRefundPayload {

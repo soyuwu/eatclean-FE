@@ -9,27 +9,30 @@ import {
   submitDeliveryReview,
   updateOrderDeliveryDates,
 } from './api'
+import type { CancelMyOrderOptions } from './api'
 import type { SubmitReviewRequest, UpdateDeliveryScheduleRequest } from './types'
 
 export { getComplaintDaysRemaining, getOrderCancelEligibility, isSameDayBeforeMidnight }
+export type { CancelMyOrderOptions }
 
 export const myOrdersKeys = {
   list: ['my-orders'] as const,
   detail: (orderCode: string) => ['my-orders', 'detail', orderCode] as const,
 }
 
-export function useMyOrders() {
+export function useMyOrders(enabled = true) {
   return useQuery({
     queryKey: myOrdersKeys.list,
     queryFn: ({ signal }) => getMyOrders(signal),
+    enabled,
   })
 }
 
-export function useOrderDetail(orderCode: string) {
+export function useOrderDetail(orderCode: string, enabled = true) {
   return useQuery({
     queryKey: myOrdersKeys.detail(orderCode),
     queryFn: ({ signal }) => getOrderDetail(orderCode, signal),
-    enabled: Boolean(orderCode),
+    enabled: Boolean(orderCode) && enabled,
   })
 }
 
@@ -40,6 +43,7 @@ export function useUpdateOrderDeliveryDates(orderCode: string) {
     onSuccess: (updated) => {
       queryClient.setQueryData(myOrdersKeys.detail(orderCode), updated)
       void queryClient.invalidateQueries({ queryKey: myOrdersKeys.list })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'orders'] })
     },
   })
 }
@@ -58,10 +62,15 @@ export function useSubmitDeliveryReview(orderCode: string) {
 export function useCancelMyOrder(orderCode: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: () => cancelMyOrder(orderCode),
+    mutationFn: (options?: CancelMyOrderOptions) => cancelMyOrder(orderCode, options),
     onSuccess: (updated) => {
       queryClient.setQueryData(myOrdersKeys.detail(orderCode), updated)
       void queryClient.invalidateQueries({ queryKey: myOrdersKeys.list })
+      void queryClient.invalidateQueries({ queryKey: ['customer-support'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'orders'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'support-cases'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'refunds'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
     },
   })
 }

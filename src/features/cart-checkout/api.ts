@@ -1,3 +1,9 @@
+import {
+  getCurrentMockSession,
+  getCustomerProfileIdForUser,
+  readAdminCatalogIfPresent,
+  syncCustomerOrderToAdmin,
+} from '../../shared/admin/mockSync'
 import { apiRequest, isMockEnabled, mockDelay } from '../../shared/api/client'
 import { buildMockCatalog } from '../meal-catalog/mock'
 import {
@@ -88,6 +94,23 @@ function isSameCalendarDate(a: Date, b: Date): boolean {
 export async function getAddOnProducts(signal?: AbortSignal): Promise<AddOnProduct[]> {
   if (isMockEnabled()) {
     await mockDelay(180, signal)
+    const adminCatalog = readAdminCatalogIfPresent()
+    if (adminCatalog) {
+      const refById = new Map(MOCK_ADD_ON_PRODUCTS.map((a) => [a.id, a]))
+      return adminCatalog.add_on_products
+        .filter((p) => p.is_active)
+        .map((p) => {
+          const ref = refById.get(p.id)
+          return {
+            id: p.id,
+            name: p.name,
+            price: p.price,
+            is_active: p.is_active,
+            unit_label: ref?.unit_label ?? 'phần',
+            image_url: ref?.image_url ?? '/images/addon-juice.jpg',
+          }
+        })
+    }
     return MOCK_ADD_ON_PRODUCTS.filter((p) => p.is_active)
   }
   return apiRequest<AddOnProduct[]>('/add-on-products', { signal })
@@ -189,11 +212,17 @@ export async function createOrderAndPayment(
       paid_at: null,
     }
 
+    const session = getCurrentMockSession()
+    if (!session) {
+      throw new Error('Vui lòng đăng nhập tài khoản trước khi đặt đơn hàng.')
+    }
+    const customerProfileId = getCustomerProfileIdForUser(session.user.id)
+
     const record: CheckoutOrderRecord = {
       order: {
         id: orderId,
         order_code: orderCode,
-        customer_profile_id: '01937003-0000-7000-8000-000000000001',
+        customer_profile_id: customerProfileId,
         package_id: payload.package_id,
         package_price: payload.package_price,
         ship_to_name: payload.ship_to_name.trim(),
@@ -216,6 +245,7 @@ export async function createOrderAndPayment(
 
     const existing = readOrders()
     writeOrders([record, ...existing])
+    syncCustomerOrderToAdmin(record)
     return record
   }
 
@@ -266,6 +296,7 @@ export async function simulatePaymentSuccess(orderCode: string): Promise<Checkou
 
     if (!updated) throw new Error('Không tìm thấy đơn hàng cần xác nhận.')
     writeOrders(next)
+    syncCustomerOrderToAdmin(updated)
     return updated
   }
 
@@ -296,6 +327,7 @@ export async function expirePaymentLink(orderCode: string): Promise<CheckoutOrde
 
     if (!updated) throw new Error('Không tìm thấy đơn hàng.')
     writeOrders(next)
+    syncCustomerOrderToAdmin(updated)
     return updated
   }
 
@@ -330,6 +362,8 @@ export async function recreatePaymentLink(orderCode: string): Promise<CheckoutOr
           : rec,
       )
       writeOrders(cancelledRecords)
+      const cancelledHit = cancelledRecords.find((r) => r.order.order_code === orderCode)
+      if (cancelledHit) syncCustomerOrderToAdmin(cancelledHit)
       throw new Error('Đơn hàng đã quá hạn 24 giờ chưa thanh toán và tự động hủy. Vui lòng đặt đơn mới.')
     }
 
@@ -375,6 +409,7 @@ export async function recreatePaymentLink(orderCode: string): Promise<CheckoutOr
 
     const next = records.map((rec) => (rec.order.order_code === orderCode ? updated : rec))
     writeOrders(next)
+    syncCustomerOrderToAdmin(updated)
     return updated
   }
 

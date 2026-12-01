@@ -37,7 +37,10 @@ export function useUpsertAdminUser() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (payload: UpsertAdminUserPayload) => upsertAdminUser(payload),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: adminCatalogKeys.all }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminCatalogKeys.all })
+      void qc.invalidateQueries({ queryKey: ['auth', 'session'] })
+    },
   })
 }
 
@@ -51,7 +54,10 @@ export function useUpdateUserRoleOrStatus() {
       user_id: string
       payload: { role_code?: RoleCode; status?: UserStatus }
     }) => updateUserRoleOrStatus(user_id, payload),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: adminCatalogKeys.all }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminCatalogKeys.all })
+      void qc.invalidateQueries({ queryKey: ['auth', 'session'] })
+    },
   })
 }
 
@@ -73,6 +79,7 @@ export function useUpsertAdminAddOn() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminCatalogKeys.all })
       void qc.invalidateQueries({ queryKey: ['meal-catalog'] })
+      void qc.invalidateQueries({ queryKey: ['cart', 'add-ons'] })
     },
   })
 }

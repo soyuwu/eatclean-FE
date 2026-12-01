@@ -282,7 +282,7 @@ export function buildSeedPlanningByDate(): Record<string, PlanningBomResponse> {
       shipment_booked_count: 0,
       missing_recipe_dishes: [
         {
-          dish_id: 'dish-missing-01',
+          dish_id: 'dish-no-recipe',
           dish_name: 'Salad ức vịt xông khói cam vàng',
           affected_portions: 14,
         },
@@ -291,7 +291,7 @@ export function buildSeedPlanningByDate(): Record<string, PlanningBomResponse> {
         {
           id: 'pb-3-1',
           delivery_day_plan_id: '01937800-0000-7000-8000-000000000003',
-          dish_id: 'dish-missing-01',
+          dish_id: 'dish-no-recipe',
           dish_name: 'Salad ức vịt xông khói cam vàng',
           meal_slot: 'LUNCH',
           portion_factor: 1.0,

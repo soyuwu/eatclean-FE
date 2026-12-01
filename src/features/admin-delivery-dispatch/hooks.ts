@@ -45,6 +45,8 @@ export function useSimulateCarrierWebhook(delivery_date: string) {
       void qc.invalidateQueries({ queryKey: ['admin', 'support-cases'] })
       void qc.invalidateQueries({ queryKey: ['admin', 'orders'] })
       void qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+      void qc.invalidateQueries({ queryKey: ['my-orders'] })
+      void qc.invalidateQueries({ queryKey: ['customer-support'] })
     },
   })
 }

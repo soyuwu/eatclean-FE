@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { App as AntdApp, Button, Empty, Input, Modal, Skeleton, Table, Tooltip } from 'antd'
+import { App as AntdApp, Button, Empty, Input, Modal, Select, Skeleton, Table, Tooltip } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useAdminContext } from '../../../shared/admin/AdminContext'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import { formatDateTimeVn, formatDateVn, formatVnd } from '../../../shared/utils/format'
 import type { OrderStatus } from '../../cart-checkout'
+import { VIETNAM_BANKS } from '../../customer-support/mock'
 import { useAdminOrders, useCancelAdminOrder } from '../hooks'
 import type { AdminOrderRecord } from '../types'
 import { evaluateAdminOrderCancelEligibility } from '../utils'
@@ -35,6 +36,9 @@ export function AdminOrdersView({ searchKeyword = '' }: AdminOrdersViewProps) {
   const [selectedOrderId, setSelectedOrderId] = useState<string>('')
   const [cancelModalOpen, setCancelModalOpen] = useState(false)
   const [cancelReason, setCancelReason] = useState('')
+  const [cancelBankBin, setCancelBankBin] = useState<string>('970436')
+  const [cancelAccountNo, setCancelAccountNo] = useState<string>('')
+  const [cancelAccountName, setCancelAccountName] = useState<string>('')
 
   const filteredOrders = useMemo(() => {
     const q = searchKeyword.trim().toLowerCase()
@@ -68,15 +72,31 @@ export function AdminOrdersView({ searchKeyword = '' }: AdminOrdersViewProps) {
 
   const handleConfirmCancel = async () => {
     if (!selectedRecord) return
+    const hasPartialBank =
+      Boolean(cancelAccountNo.trim()) !== Boolean(cancelAccountName.trim())
+    if (hasPartialBank) {
+      message.warning(
+        'Vui lòng nhập đủ cả Số tài khoản và Tên chủ tài khoản (hoặc để trống cả hai để khách bổ sung sau).',
+      )
+      return
+    }
+    const hasCompleteBank = Boolean(cancelBankBin && cancelAccountNo.trim() && cancelAccountName.trim())
     try {
       await cancelOrderMutation.mutateAsync({
         order_id: selectedRecord.order.id,
         reason: cancelReason.trim() || 'CSKH hủy cả đơn theo yêu cầu khách trước mốc X−3.',
+        refund_bank_bin: hasCompleteBank ? cancelBankBin : undefined,
+        refund_account_no: hasCompleteBank ? cancelAccountNo.trim() : undefined,
+        refund_account_name: hasCompleteBank ? cancelAccountName.trim().toUpperCase() : undefined,
       })
       message.success(
-        `Đã hủy cả đơn ${selectedRecord.order.order_code} và mở yêu cầu hoàn tiền 100%.`,
+        hasCompleteBank
+          ? `Đã hủy cả đơn ${selectedRecord.order.order_code} và tạo lệnh hoàn tiền 100% chờ duyệt.`
+          : `Đã hủy cả đơn ${selectedRecord.order.order_code} và mở hồ sơ hoàn tiền 100% (chờ bổ sung tài khoản nhận hoàn).`,
       )
       setCancelReason('')
+      setCancelAccountNo('')
+      setCancelAccountName('')
       setCancelModalOpen(false)
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không thể hủy đơn hàng')
@@ -327,11 +347,42 @@ export function AdminOrdersView({ searchKeyword = '' }: AdminOrdersViewProps) {
             tiền <strong>100% ({selectedRecord ? formatVnd(selectedRecord.payment_amount) : ''})</strong>.
           </div>
           <Input.TextArea
-            rows={3}
+            rows={2}
             value={cancelReason}
             onChange={(e) => setCancelReason(e.target.value)}
             placeholder="Nhập lý do khách yêu cầu hủy đơn..."
           />
+          <div
+            style={{
+              padding: 12,
+              borderRadius: 10,
+              backgroundColor: 'var(--ec-surface-low)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div style={{ fontSize: 13, fontWeight: 700 }}>
+              Tài khoản nhận hoàn tiền của khách (tạo lệnh hoàn ngay nếu đã có)
+            </div>
+            <Select
+              value={cancelBankBin}
+              onChange={(val: string) => setCancelBankBin(val)}
+              options={VIETNAM_BANKS.map((b) => ({ value: b.bank_bin, label: b.label }))}
+              placeholder="Chọn ngân hàng"
+            />
+            <Input
+              className="tabular-nums"
+              value={cancelAccountNo}
+              onChange={(e) => setCancelAccountNo(e.target.value)}
+              placeholder="Số tài khoản nhận hoàn (để trống nếu khách chưa cung cấp)"
+            />
+            <Input
+              value={cancelAccountName}
+              onChange={(e) => setCancelAccountName(e.target.value.toUpperCase())}
+              placeholder="TÊN CHỦ TÀI KHOẢN (KHÔNG DẤU)"
+            />
+          </div>
         </div>
       </Modal>
     </QueryStateBoundary>
