@@ -1,4 +1,9 @@
-import { ADMIN_STORAGE_KEYS, syncFefoIssueToProduction } from '../../shared/admin/mockSync'
+import { formatCodeYymm } from '../../shared/admin/mockDates'
+import {
+  ADMIN_STORAGE_KEYS,
+  getCurrentMockSession,
+  syncFefoIssueToProduction,
+} from '../../shared/admin/mockSync'
 import { apiRequest, isMockEnabled, mockDelay } from '../../shared/api/client'
 import { toIsoDate } from '../meal-catalog/schedule'
 import { buildSeedProcurementData } from './mock'
@@ -181,9 +186,26 @@ export async function receivePurchaseOrderGoods(
       status: nextStatus,
       items: updatedItems,
     }
-    data.purchase_orders = data.purchase_orders.map((po) =>
-      po.id === targetPo.id ? updatedPo : po,
-    )
+    const parentPoCodeFromCode =
+      targetPo.po_code.endsWith('-BU') ? targetPo.po_code.slice(0, -3) : null
+
+    data.purchase_orders = data.purchase_orders.map((po) => {
+      if (po.id === targetPo.id) return updatedPo
+      if (
+        nextStatus === 'RECEIVED' &&
+        po.status === 'PARTIALLY_RECEIVED' &&
+        ((targetPo.parent_po_id && po.id === targetPo.parent_po_id) ||
+          (parentPoCodeFromCode && po.po_code === parentPoCodeFromCode))
+      ) {
+        return {
+          ...po,
+          status: 'CLOSED_SHORT',
+          shortage_resolution: po.shortage_resolution ?? 'EMERGENCY_PO',
+          emergency_po_code: targetPo.po_code,
+        }
+      }
+      return po
+    })
     saveMockData(data)
     return updatedPo
   }
@@ -192,6 +214,31 @@ export async function receivePurchaseOrderGoods(
     `/admin/purchase-orders/${payload.purchase_order_id}/receive`,
     { method: 'POST', body: payload },
   )
+}
+
+export async function closeShortPurchaseOrder(po_id: string): Promise<PurchaseOrderDetail> {
+  if (isMockEnabled()) {
+    await mockDelay(200)
+    const data = loadMockData()
+    let updated: PurchaseOrderDetail | null = null
+    data.purchase_orders = data.purchase_orders.map((po) => {
+      if (po.id !== po_id) return po
+      if (po.status !== 'PARTIALLY_RECEIVED') {
+        throw new Error('Chỉ đơn mua hàng đang Nhận một phần mới có thể đóng – nhận thiếu.')
+      }
+      updated = {
+        ...po,
+        status: 'CLOSED_SHORT',
+      }
+      return updated
+    })
+    if (!updated) throw new Error('Không tìm thấy đơn mua hàng.')
+    saveMockData(data)
+    return updated
+  }
+  return apiRequest<PurchaseOrderDetail>(`/admin/purchase-orders/${po_id}/close-short`, {
+    method: 'POST',
+  })
 }
 
 export async function resolvePoShortage(
@@ -204,13 +251,20 @@ export async function resolvePoShortage(
     const target = data.purchase_orders.find((p) => p.id === po_id)
     if (!target) throw new Error('Không tìm thấy PO.')
 
+    const emergencyCode = `${target.po_code}-BU`
+    const approverId =
+      getCurrentMockSession()?.user.id ?? '01937001-0000-7000-8000-000000000002'
+
     const updated: PurchaseOrderDetail = {
       ...target,
       shortage_resolution: strategy,
+      status: strategy === 'SHORTAGE_P6' ? 'CLOSED_SHORT' : target.status,
+      emergency_po_code: strategy === 'EMERGENCY_PO' ? emergencyCode : target.emergency_po_code,
     }
     data.purchase_orders = data.purchase_orders.map((p) => (p.id === po_id ? updated : p))
 
     if (strategy === 'EMERGENCY_PO') {
+      const alreadyExists = data.purchase_orders.some((p) => p.po_code === emergencyCode)
       const shortageItems = target.items
         .filter((i) => i.ordered_qty > i.received_qty_total)
         .map((i, idx) => ({
@@ -221,20 +275,21 @@ export async function resolvePoShortage(
           default_lot_code: `${i.default_lot_code}-BU`,
         }))
 
-      if (shortageItems.length > 0) {
+      if (!alreadyExists && shortageItems.length > 0) {
         const emergencyPo: PurchaseOrderDetail = {
           id: `po-emg-${Date.now()}`,
-          po_code: `${target.po_code}-BU`,
+          po_code: emergencyCode,
           supplier_id: target.supplier_id,
           supplier_name: target.supplier_name,
           supplier_email: target.supplier_email,
           delivery_day_plan_id: target.delivery_day_plan_id,
-          approved_by_user_id: '01937001-0000-7000-8000-000000000002',
+          approved_by_user_id: approverId,
           po_type: 'FRESH',
           status: 'APPROVED',
           expected_date: target.expected_date,
           sent_at: null,
           shortage_resolution: null,
+          parent_po_id: target.id,
           items: shortageItems,
         }
         data.purchase_orders.unshift(emergencyPo)
@@ -339,7 +394,7 @@ export async function createManualPurchaseOrder(
     const poId = `po-man-${Date.now()}`
     const seq = String(data.purchase_orders.length + 1).padStart(2, '0')
     const prefix = payload.po_type === 'FRESH' ? 'FR' : 'DRY'
-    const poCode = `PO-202611-${prefix}-${seq}`
+    const poCode = `PO-${formatCodeYymm(new Date())}-${prefix}-${seq}`
     const created: PurchaseOrderDetail = {
       id: poId,
       po_code: poCode,

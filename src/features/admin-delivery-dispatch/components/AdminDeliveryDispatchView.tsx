@@ -339,9 +339,13 @@ export function AdminDeliveryDispatchView({
             )}
             {(r.delivery_status === 'IN_PRODUCTION' || r.delivery_status === 'PLANNED') &&
               r.tracking_code && (
-                <Button size="small" disabled>
-                  Chờ đóng gói
-                </Button>
+                <Tooltip title="Túi hàng chưa hoàn tất đóng gói — cần hoàn tất ở màn Đóng gói A6 trước khi bàn giao tài xế">
+                  <span>
+                    <Button size="small" disabled>
+                      Chờ đóng gói
+                    </Button>
+                  </span>
+                </Tooltip>
               )}
             <Button size="small" type="text" onClick={() => setWebhookDrawerRec(r)}>
               Nhật ký ({r.events.length})

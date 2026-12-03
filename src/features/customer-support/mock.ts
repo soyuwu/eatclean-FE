@@ -1,4 +1,5 @@
-import { addBusinessDays, addDays, parseIsoDate, toIsoDate } from '../meal-catalog/schedule'
+import { getMockTimeline } from '../../shared/admin/mockDates'
+import { addDays, parseIsoDate } from '../meal-catalog/schedule'
 import type {
   BankOption,
   ComplaintEligibleDelivery,
@@ -23,21 +24,20 @@ export const VIETNAM_BANKS: BankOption[] = [
 ]
 
 export function buildSeedSupportCases(): SupportCaseDetail[] {
-  const now = new Date()
-  const order2Day1 = toIsoDate(addBusinessDays(now, -2))
-  const order2Day2 = toIsoDate(addBusinessDays(now, -1))
-  const order2Day3 = toIsoDate(addBusinessDays(now, 0))
-  const order3Day2 = toIsoDate(addBusinessDays(addBusinessDays(now, -15), 1))
+  const tl = getMockTimeline()
+  const now = tl.now
+  const rfDayMinus1 = tl.dayXMinus1.replace(/-/g, '').slice(2)
+  const rfDayMinus5 = tl.dayXMinus5.replace(/-/g, '').slice(2)
 
   return [
     {
       id: '01937600-0000-7000-8000-000000000001',
-      case_code: 'SH-2611-0004',
+      case_code: `SH-${tl.yymm}-0004`,
       order_id: '01937400-0000-7000-8000-000000000002',
-      order_code: 'EC-261120-0019',
+      order_code: tl.orderFullCode,
       order_delivery_id: '01937402-0000-7000-8000-000000000003',
-      delivery_code: 'EC-261120-0019-3',
-      delivery_date: order2Day3,
+      delivery_code: `${tl.orderFullCode}-3`,
+      delivery_date: tl.dayX,
       case_type: 'SHORTAGE',
       reason_code: null,
       status: 'OPEN',
@@ -66,12 +66,12 @@ export function buildSeedSupportCases(): SupportCaseDetail[] {
     },
     {
       id: '01937600-0000-7000-8000-000000000002',
-      case_code: 'KN-2611-0007',
+      case_code: `KN-${tl.yymm}-0007`,
       order_id: '01937400-0000-7000-8000-000000000002',
-      order_code: 'EC-261120-0019',
+      order_code: tl.orderFullCode,
       order_delivery_id: '01937402-0000-7000-8000-000000000001',
-      delivery_code: 'EC-261120-0019-1',
-      delivery_date: order2Day1,
+      delivery_code: `${tl.orderFullCode}-1`,
+      delivery_date: tl.bizMinus2,
       case_type: 'COMPLAINT',
       reason_code: 'MISSING_ITEM',
       status: 'OPEN',
@@ -97,48 +97,49 @@ export function buildSeedSupportCases(): SupportCaseDetail[] {
       ],
       refunds: [
         {
-          id: '01937602-0000-7000-8000-000000000002',
+          id: '01937700-0000-7000-8000-000000000001',
           support_case_id: '01937600-0000-7000-8000-000000000002',
           payment_id: '01937303-0000-7000-8000-000000000002',
-          refund_code: 'RF-261127-0003',
+          refund_code: `RF-${tl.dayX.replace(/-/g, '').slice(2)}-0001`,
           amount: 55000,
           bank_bin: '970436',
           account_no: '0071000456789',
           account_name: 'NGUYEN MINH ANH',
-          payos_payout_id: 'POUT-SIM-98123',
-          status: 'PROCESSING',
+          payos_payout_id: null,
+          status: 'PENDING',
           failure_reason: null,
-          approved_by_user_id: '01937001-0000-7000-8000-000000000003',
+          approved_by_user_id: null,
           created_at: addDays(now, -1).toISOString(),
-          approved_at: addDays(now, -1).toISOString(),
+          approved_at: null,
           refunded_at: null,
         },
       ],
     },
     {
-      id: '01937600-0000-7000-8000-000000000003',
-      case_code: 'GT-2611-0002',
+      id: '01937600-0000-7000-8000-000000000009',
+      case_code: `GT-${tl.yymm}-0005`,
       order_id: '01937400-0000-7000-8000-000000000002',
-      order_code: 'EC-261120-0019',
+      order_code: tl.orderFullCode,
       order_delivery_id: '01937402-0000-7000-8000-000000000002',
-      delivery_code: 'EC-261120-0019-2',
-      delivery_date: order2Day2,
+      delivery_code: `${tl.orderFullCode}-2`,
+      delivery_date: tl.bizMinus1,
       case_type: 'DELIVERY_FAILED',
-      reason_code: 'CARRIER_FAULT',
-      status: 'RESOLVED',
-      description: 'Tài xế làm đổ túi hàng trên đường giao. Hoàn toàn bộ 3 suất + phí giao 18.000 ₫.',
+      reason_code: null,
+      status: 'OPEN',
+      description:
+        'Đối tác Ahamove báo giao thất bại lúc 07:42. CSKH đang liên hệ xác minh nguyên nhân.',
       image_url: null,
       refund_bank_bin: '970436',
       refund_account_no: '0071000456789',
       refund_account_name: 'NGUYEN MINH ANH',
-      handled_by_user_id: '01937001-0000-7000-8000-000000000003',
+      handled_by_user_id: null,
       created_at: addDays(now, -1).toISOString(),
-      resolved_at: addDays(now, 0).toISOString(),
+      resolved_at: null,
       estimated_refund_amount: 183000,
       items: [
         {
-          id: '01937601-0000-7000-8000-000000000003',
-          support_case_id: '01937600-0000-7000-8000-000000000003',
+          id: 'sci-2',
+          support_case_id: '01937600-0000-7000-8000-000000000009',
           order_item_id: 'm-o2-2-all',
           quantity: 3,
           item_name: 'Trọn bộ 3 suất ngày 2 + phí giao 18.000 ₫',
@@ -148,32 +149,33 @@ export function buildSeedSupportCases(): SupportCaseDetail[] {
       ],
       refunds: [
         {
-          id: '01937602-0000-7000-8000-000000000003',
-          support_case_id: '01937600-0000-7000-8000-000000000003',
+          id: '01937700-0000-7000-8000-000000000005',
+          support_case_id: '01937600-0000-7000-8000-000000000009',
           payment_id: '01937303-0000-7000-8000-000000000002',
-          refund_code: 'RF-261127-0001',
+          refund_code: `RF-${rfDayMinus1}-0004`,
           amount: 183000,
           bank_bin: '970436',
-          account_no: '0071000456789',
+          account_no: '0071000999999',
           account_name: 'NGUYEN MINH ANH',
-          payos_payout_id: 'POUT-SIM-98011',
-          status: 'SUCCEEDED',
-          failure_reason: null,
-          approved_by_user_id: '01937001-0000-7000-8000-000000000003',
+          payos_payout_id: 'POUT-SIM-98140',
+          status: 'FAILED',
+          failure_reason:
+            'Tên chủ tài khoản thụ hưởng không khớp — vui lòng kiểm tra và cập nhật lại tài khoản nhận hoàn.',
+          approved_by_user_id: '01937001-0000-7000-8000-000000000002',
           created_at: addDays(now, -1).toISOString(),
           approved_at: addDays(now, -1).toISOString(),
-          refunded_at: addDays(now, 0).toISOString(),
+          refunded_at: null,
         },
       ],
     },
     {
       id: '01937600-0000-7000-8000-000000000004',
-      case_code: 'KN-2611-0001',
+      case_code: `KN-${tl.yymm}-0001`,
       order_id: '01937400-0000-7000-8000-000000000003',
-      order_code: 'EC-261108-0008',
+      order_code: tl.orderMeatCode,
       order_delivery_id: '01937405-0000-7000-8000-000000000002',
-      delivery_code: 'EC-261108-0008-2',
-      delivery_date: order3Day2,
+      delivery_code: `${tl.orderMeatCode}-2`,
+      delivery_date: tl.orderMeatSchedule[1].delivery_date,
       case_type: 'COMPLAINT',
       reason_code: 'DAMAGED',
       status: 'OPEN',
@@ -202,15 +204,16 @@ export function buildSeedSupportCases(): SupportCaseDetail[] {
           id: '01937602-0000-7000-8000-000000000004',
           support_case_id: '01937600-0000-7000-8000-000000000004',
           payment_id: '01937303-0000-7000-8000-000000000003',
-          refund_code: 'RF-261116-0002',
+          refund_code: `RF-${rfDayMinus5}-0009`,
           amount: 95000,
           bank_bin: '970407',
           account_no: '1903344556611',
           account_name: 'NGUYEN MINH AN',
           payos_payout_id: 'POUT-SIM-97200',
           status: 'FAILED',
-          failure_reason: 'Tên chủ tài khoản ngân hàng không khớp. Vui lòng nhập lại tài khoản nhận hoàn.',
-          approved_by_user_id: '01937001-0000-7000-8000-000000000003',
+          failure_reason:
+            'Tên chủ tài khoản ngân hàng không khớp. Vui lòng nhập lại tài khoản nhận hoàn.',
+          approved_by_user_id: '01937001-0000-7000-8000-000000000002',
           created_at: addDays(now, -13).toISOString(),
           approved_at: addDays(now, -13).toISOString(),
           refunded_at: null,
@@ -221,23 +224,21 @@ export function buildSeedSupportCases(): SupportCaseDetail[] {
 }
 
 export function buildComplaintEligibleDeliveries(): ComplaintEligibleDelivery[] {
-  const now = new Date()
-  const order1bDay1 = toIsoDate(addBusinessDays(now, -1))
-  const order2Day1 = toIsoDate(addBusinessDays(now, -2))
-  const order3Day1 = toIsoDate(addBusinessDays(now, -15))
+  const tl = getMockTimeline()
+  const now = tl.now
 
   return [
     {
       order_id: '01937400-0000-7000-8000-000000000004',
-      order_code: 'EC-261124-0031',
+      order_code: tl.orderSlimCode,
       order_delivery_id: '01937408-0000-7000-8000-000000000001',
-      delivery_code: 'EC-261124-0031-1',
-      delivery_date: order1bDay1,
+      delivery_code: `${tl.orderSlimCode}-1`,
+      delivery_date: tl.bizMinus1,
       delivery_status: 'DELIVERED',
       package_name: 'Gói SLIM · Siết cân Low-carb (10 suất)',
       package_price: 600000,
       total_main_dishes: 10,
-      days_remaining: computeDaysRemaining(order1bDay1, now),
+      days_remaining: computeDaysRemaining(tl.bizMinus1, now),
       has_open_complaint: false,
       items: [
         {
@@ -268,15 +269,15 @@ export function buildComplaintEligibleDeliveries(): ComplaintEligibleDelivery[] 
     },
     {
       order_id: '01937400-0000-7000-8000-000000000002',
-      order_code: 'EC-261120-0019',
+      order_code: tl.orderFullCode,
       order_delivery_id: '01937402-0000-7000-8000-000000000001',
-      delivery_code: 'EC-261120-0019-1',
-      delivery_date: order2Day1,
+      delivery_code: `${tl.orderFullCode}-1`,
+      delivery_date: tl.bizMinus2,
       delivery_status: 'DELIVERED',
       package_name: 'Gói FULL · Sáng, Trưa & Tối (15 suất)',
       package_price: 825000,
       total_main_dishes: 15,
-      days_remaining: computeDaysRemaining(order2Day1, now),
+      days_remaining: computeDaysRemaining(tl.bizMinus2, now),
       has_open_complaint: false,
       items: [
         {
@@ -315,15 +316,15 @@ export function buildComplaintEligibleDeliveries(): ComplaintEligibleDelivery[] 
     },
     {
       order_id: '01937400-0000-7000-8000-000000000003',
-      order_code: 'EC-261108-0008',
+      order_code: tl.orderMeatCode,
       order_delivery_id: '01937405-0000-7000-8000-000000000001',
-      delivery_code: 'EC-261108-0008-1',
-      delivery_date: order3Day1,
+      delivery_code: `${tl.orderMeatCode}-1`,
+      delivery_date: tl.orderMeatSchedule[0].delivery_date,
       delivery_status: 'DELIVERED',
       package_name: 'Gói MEAT · Tăng đạm 1,5x (10 suất)',
       package_price: 950000,
       total_main_dishes: 10,
-      days_remaining: computeDaysRemaining(order3Day1, now),
+      days_remaining: computeDaysRemaining(tl.orderMeatSchedule[0].delivery_date, now),
       has_open_complaint: false,
       items: [
         {

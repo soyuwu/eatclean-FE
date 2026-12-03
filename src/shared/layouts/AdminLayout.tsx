@@ -8,6 +8,7 @@ import {
   getDefaultAdminRoute,
   useAdminContext,
 } from '../admin/AdminContext'
+import { getAdminDeliveryDateOptions } from '../admin/mockDates'
 import {
   BellIcon,
   BookOpenIcon,
@@ -34,13 +35,7 @@ export interface AdminLayoutProps {
   children: ReactNode
 }
 
-export const DELIVERY_DATE_OPTIONS = [
-  { value: '2026-11-30', label: 'Ngày giao X: Thứ Hai 30/11/2026' },
-  { value: '2026-12-01', label: 'Ngày giao X: Thứ Ba 01/12/2026' },
-  { value: '2026-12-02', label: 'Ngày giao X: Thứ Tư 02/12/2026' },
-  { value: '2026-12-03', label: 'Ngày giao X: Thứ Năm 03/12/2026' },
-  { value: '2026-12-04', label: 'Ngày giao X: Thứ Sáu 04/12/2026' },
-]
+export const DELIVERY_DATE_OPTIONS = getAdminDeliveryDateOptions()
 
 const SIDEBAR_GROUPS = [
   {

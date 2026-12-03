@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   approvePurchaseOrder,
+  closeShortPurchaseOrder,
   createManualPurchaseOrder,
   createSupplier,
   discardInventoryLot,
@@ -67,6 +68,17 @@ export function useResolvePoShortage() {
       po_id: string
       strategy: 'EMERGENCY_PO' | 'SHORTAGE_P6'
     }) => resolvePoShortage(po_id, strategy),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminProcurementKeys.all })
+      void qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+    },
+  })
+}
+
+export function useCloseShortPo() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (po_id: string) => closeShortPurchaseOrder(po_id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminProcurementKeys.all })
       void qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })

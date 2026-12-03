@@ -1,3 +1,4 @@
+import { getMockTimeline } from '../../shared/admin/mockDates'
 import {
   ADMIN_STORAGE_KEYS,
   readAdminCatalogIfPresent,
@@ -39,7 +40,8 @@ function buildDefaultOpenPlan(
   plans: Record<string, PlanningBomResponse>,
 ): PlanningBomResponse {
   const seed = buildSeedPlanningByDate()
-  const template = plans['2026-12-01'] ?? seed['2026-12-01']
+  const templateKey = getMockTimeline().dayXPlus1
+  const template = plans[templateKey] ?? seed[templateKey] ?? Object.values(seed)[0]
   const planId = `plan-${delivery_date}`
   return {
     plan: {
@@ -97,7 +99,8 @@ function reconcileMissingRecipesWithCatalog(
   let materials = planResp.materials
   if (remainingMissing.length === 0 && materials.length === 0) {
     const seed = buildSeedPlanningByDate()
-    const template = plans['2026-12-01'] ?? seed['2026-12-01']
+    const templateKey = getMockTimeline().dayXPlus1
+    const template = plans[templateKey] ?? seed[templateKey] ?? Object.values(seed)[0]
     materials = template.materials.map((m, idx) => ({
       ...m,
       id: `mat-rec-${planResp.plan.delivery_date}-${idx + 1}`,

@@ -53,6 +53,7 @@ const STATUS_META: Record<string, { label: string; tone: StatusTone }> = {
   SENT: { label: 'Đã gửi NCC', tone: 'info' },
   PARTIALLY_RECEIVED: { label: 'Nhận một phần', tone: 'orange' },
   RECEIVED: { label: 'Đã nhập kho', tone: 'success' },
+  CLOSED_SHORT: { label: 'Đóng – nhận thiếu', tone: 'neutral' },
   IN_PROGRESS: { label: 'Đang nấu', tone: 'orange' },
   QC_PASSED: { label: 'Đạt QC', tone: 'brand' },
   PORTIONED: { label: 'Đã chia suất', tone: 'success' },

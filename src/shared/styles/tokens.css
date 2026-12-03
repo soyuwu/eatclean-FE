@@ -167,3 +167,18 @@ a:hover {
 .ant-table-wrapper .ant-table-tbody > tr > td {
   vertical-align: middle !important;
 }
+
+/* Ensure Ant Design Tooltips always trigger reliably over disabled buttons */
+span:has(> .ant-btn:disabled) {
+  display: inline-block;
+  cursor: not-allowed;
+}
+
+span:has(> .ant-btn-block:disabled) {
+  display: block;
+  width: 100%;
+}
+
+span:has(> .ant-btn:disabled) > .ant-btn:disabled {
+  pointer-events: none;
+}

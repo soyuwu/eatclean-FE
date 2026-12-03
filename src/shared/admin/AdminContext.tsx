@@ -1,9 +1,10 @@
-import { createContext, useContext, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Spin } from 'antd'
+import { App as AntdApp, Spin } from 'antd'
 import { Navigate, Outlet, useLocation } from 'react-router'
 import { useAuthSession } from '../../features/auth-account'
 import type { AuthSession, RoleCode } from '../../features/auth-account'
+import { getDefaultAdminDeliveryDate } from './mockDates'
 
 export const STAFF_ROLES: readonly RoleCode[] = [
   'ADMIN',
@@ -77,7 +78,7 @@ export function AdminProvider({
   session: AuthSession | null
   children: ReactNode
 }) {
-  const [deliveryDate, setDeliveryDate] = useState<string>('2026-11-30')
+  const [deliveryDate, setDeliveryDate] = useState<string>(() => getDefaultAdminDeliveryDate())
   const [searchKeyword, setSearchKeyword] = useState<string>('')
   const roleCode = session?.role.code ?? null
 
@@ -114,6 +115,20 @@ export function maskBankAccountNo(accountNo: string | null | undefined, canViewF
   return `${'*'.repeat(Math.max(4, cleaned.length - 4))}${cleaned.slice(-4)}`
 }
 
+function AccessDeniedRedirect({ to, notice }: { to: string; notice: string }) {
+  const { message } = AntdApp.useApp()
+  const notifiedRef = useRef(false)
+
+  useEffect(() => {
+    if (!notifiedRef.current) {
+      notifiedRef.current = true
+      message.warning({ key: 'admin-access-denied', content: notice })
+    }
+  }, [message, notice])
+
+  return <Navigate to={to} replace />
+}
+
 export function AdminRouteGuard() {
   const location = useLocation()
   const sessionQuery = useAuthSession()
@@ -141,11 +156,21 @@ export function AdminRouteGuard() {
 
   const roleCode = session.role.code
   if (!isStaffRole(roleCode)) {
-    return <Navigate to="/" replace />
+    return (
+      <AccessDeniedRedirect
+        to="/"
+        notice="Bạn không có quyền truy cập khu vực quản trị."
+      />
+    )
   }
 
   if (!canRoleAccessRoute(location.pathname, roleCode)) {
-    return <Navigate to={getDefaultAdminRoute(roleCode)} replace />
+    return (
+      <AccessDeniedRedirect
+        to={getDefaultAdminRoute(roleCode)}
+        notice="Bạn không có quyền truy cập màn hình này."
+      />
+    )
   }
 
   return (

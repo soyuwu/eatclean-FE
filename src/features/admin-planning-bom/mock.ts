@@ -1,17 +1,23 @@
+import { getMockTimeline } from '../../shared/admin/mockDates'
+import { addDays, parseIsoDate, toIsoDate } from '../meal-catalog/schedule'
 import type { PlanningBomResponse } from './types'
 
 export function buildSeedPlanningByDate(): Record<string, PlanningBomResponse> {
+  const tl = getMockTimeline()
+  const dayXPlus1Cutoff = toIsoDate(addDays(parseIsoDate(tl.dayXPlus1), -3))
+  const dayXPlus2Cutoff = toIsoDate(addDays(parseIsoDate(tl.dayXPlus2), -3))
+
   return {
-    // 30/11: Already LOCKED (tests idempotency when clicking manual cutoff)
-    '2026-11-30': {
+    // Day X: Already LOCKED (tests idempotency when clicking manual cutoff)
+    [tl.dayX]: {
       plan: {
         id: '01937800-0000-7000-8000-000000000001',
-        delivery_date: '2026-11-30',
-        cutoff_at: '2026-11-27T23:59:00+07:00',
+        delivery_date: tl.dayX,
+        cutoff_at: `${tl.dayXMinus3}T23:59:00+07:00`,
         total_deliveries: 118,
         total_meals: 248,
         status: 'LOCKED',
-        locked_at: '2026-11-27T23:59:04+07:00',
+        locked_at: `${tl.dayXMinus3}T23:59:04+07:00`,
       },
       shipment_booked_count: 118,
       missing_recipe_dishes: [],
@@ -156,46 +162,46 @@ export function buildSeedPlanningByDate(): Record<string, PlanningBomResponse> {
       draft_purchase_orders: [
         {
           id: 'po-a6-1',
-          po_code: 'PO-202611-X2-01',
+          po_code: tl.poCode1,
           supplier_name: 'Thực phẩm Sạch Việt Sinh',
           delivery_day_plan_id: '01937800-0000-7000-8000-000000000001',
           po_type: 'FRESH',
           status: 'PARTIALLY_RECEIVED',
-          expected_date: '2026-11-28',
+          expected_date: tl.dayXMinus1,
           item_count: 2,
           estimated_total_vnd: 4708000,
         },
         {
           id: 'po-a6-2',
-          po_code: 'PO-202611-X2-02',
+          po_code: tl.poCode2,
           supplier_name: 'Hải sản Nhập khẩu Bắc Âu',
           delivery_day_plan_id: '01937800-0000-7000-8000-000000000001',
           po_type: 'FRESH',
           status: 'APPROVED',
-          expected_date: '2026-11-29',
+          expected_date: tl.dayXPlus1,
           item_count: 1,
           estimated_total_vnd: 4200000,
         },
         {
           id: 'po-a6-3',
-          po_code: 'PO-202611-X2-03',
+          po_code: tl.poCode3,
           supplier_name: 'Rau củ Hữu cơ Đà Lạt Farm',
           delivery_day_plan_id: '01937800-0000-7000-8000-000000000001',
           po_type: 'FRESH',
           status: 'DRAFT',
-          expected_date: '2026-11-28',
+          expected_date: tl.dayXPlus1,
           item_count: 2,
           estimated_total_vnd: 1230000,
         },
       ],
     },
 
-    // 01/12: OPEN & ready to run manual cutoff!
-    '2026-12-01': {
+    // Day X+1: OPEN & ready to run manual cutoff
+    [tl.dayXPlus1]: {
       plan: {
         id: '01937800-0000-7000-8000-000000000002',
-        delivery_date: '2026-12-01',
-        cutoff_at: '2026-11-28T23:59:00+07:00',
+        delivery_date: tl.dayXPlus1,
+        cutoff_at: `${dayXPlus1Cutoff}T23:59:00+07:00`,
         total_deliveries: 124,
         total_meals: 262,
         status: 'OPEN',
@@ -268,12 +274,12 @@ export function buildSeedPlanningByDate(): Record<string, PlanningBomResponse> {
       draft_purchase_orders: [],
     },
 
-    // 02/12: Edge case — MISSING RECIPE blocks BOM calculation!
-    '2026-12-02': {
+    // Day X+2: Edge case — MISSING RECIPE blocks BOM calculation
+    [tl.dayXPlus2]: {
       plan: {
         id: '01937800-0000-7000-8000-000000000003',
-        delivery_date: '2026-12-02',
-        cutoff_at: '2026-11-29T23:59:00+07:00',
+        delivery_date: tl.dayXPlus2,
+        cutoff_at: `${dayXPlus2Cutoff}T23:59:00+07:00`,
         total_deliveries: 132,
         total_meals: 280,
         status: 'OPEN',

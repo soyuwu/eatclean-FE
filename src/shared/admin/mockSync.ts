@@ -51,14 +51,14 @@ import { buildSeedCustomerOrders } from '../../features/my-orders/mock'
 import type { CustomerOrderDetail } from '../../features/my-orders/types'
 
 export const ADMIN_STORAGE_KEYS = {
-  orders: 'eatclean_admin_orders_v2',
-  cases: 'eatclean_admin_cases_v2',
-  refunds: 'eatclean_admin_refunds_v2',
-  consultations: 'eatclean_consultations_v1',
-  planning: 'eatclean_admin_planning_v2',
-  procurement: 'eatclean_admin_procurement_v3',
-  production: 'eatclean_admin_production_v3',
-  dispatch: 'eatclean_admin_dispatch_v3',
+  orders: 'eatclean_admin_orders_v4',
+  cases: 'eatclean_admin_cases_v4',
+  refunds: 'eatclean_admin_refunds_v4',
+  consultations: 'eatclean_consultations_v4',
+  planning: 'eatclean_admin_planning_v4',
+  procurement: 'eatclean_admin_procurement_v4',
+  production: 'eatclean_admin_production_v4',
+  dispatch: 'eatclean_admin_dispatch_v4',
   catalog: 'eatclean_admin_catalog_system_v3',
 } as const
 
@@ -68,9 +68,9 @@ export const STOREFRONT_STORAGE_KEYS = {
   profile: 'eatclean_mock_profile_v1',
   addresses: 'eatclean_mock_addresses_v1',
   checkoutOrders: 'eatclean_mock_orders_v1',
-  myOrders: 'eatclean_mock_my_orders_v2',
-  supportCases: 'eatclean_mock_support_cases_v2',
-  consultations: 'eatclean_consultations_v1',
+  myOrders: 'eatclean_mock_my_orders_v4',
+  supportCases: 'eatclean_mock_support_cases_v4',
+  consultations: 'eatclean_consultations_v4',
 } as const
 
 export const DEMO_CUSTOMER_USER_ID = MOCK_USERS[0].id
@@ -1103,6 +1103,7 @@ export function syncAdminCaseAndRefundToCustomer(
   if (idx >= 0) {
     customerCases[idx] = {
       ...customerCases[idx],
+      description: targetAdminCase.description,
       status: targetAdminCase.status,
       reason_code: targetAdminCase.reason_code,
       resolved_at: targetAdminCase.resolved_at,

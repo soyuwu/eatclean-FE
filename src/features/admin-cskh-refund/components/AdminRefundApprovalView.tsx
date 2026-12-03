@@ -51,7 +51,8 @@ const CASE_LABEL: Record<string, string> = {
 export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundApprovalViewProps) {
   const { message } = AntdApp.useApp()
   const { hasRole, clearSearch } = useAdminContext()
-  const canApproveRefund = hasRole('CSKH')
+  const canApproveRefund = hasRole('ADMIN')
+  const canUpdateRefundBank = hasRole('CSKH')
   const canViewFullBank = hasRole('CSKH', 'ADMIN')
 
   const refundsQuery = useAdminRefunds()
@@ -466,7 +467,7 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
                   <Tooltip
                     title={
                       !canApproveRefund
-                        ? 'Theo phân quyền vận hành, chỉ nhân viên CSKH được duyệt hoàn tiền'
+                        ? 'Chỉ Quản trị viên (ADMIN) mới được phép duyệt hoàn tiền'
                         : approveBlockReason ?? undefined
                     }
                   >
@@ -485,13 +486,13 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
                   </Tooltip>
                   <Tooltip
                     title={
-                      !canApproveRefund
-                        ? 'Theo phân quyền vận hành, chỉ nhân viên CSKH được cập nhật tài khoản nhận hoàn'
+                      !canUpdateRefundBank
+                        ? 'Chỉ nhân viên CSKH mới được phép cập nhật tài khoản nhận hoàn của khách'
                         : undefined
                     }
                   >
                     <span>
-                      <Button block disabled={!canApproveRefund} onClick={openBankModal}>
+                      <Button block disabled={!canUpdateRefundBank} onClick={openBankModal}>
                         Cập nhật tài khoản nhận hoàn
                       </Button>
                     </span>
@@ -499,7 +500,7 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
                   <Tooltip
                     title={
                       !canApproveRefund
-                        ? 'Theo phân quyền vận hành, chỉ nhân viên CSKH được từ chối hoàn tiền'
+                        ? 'Chỉ Quản trị viên (ADMIN) mới được phép từ chối hoàn tiền'
                         : undefined
                     }
                   >
@@ -522,7 +523,7 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
                   <Tooltip
                     title={
                       !canApproveRefund
-                        ? 'Chỉ nhân viên CSKH được phép thử chi hoàn lại'
+                        ? 'Chỉ Quản trị viên (ADMIN) mới được phép thử gửi chi hoàn lại'
                         : approveBlockReason ?? undefined
                     }
                   >
@@ -541,13 +542,13 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
                   </Tooltip>
                   <Tooltip
                     title={
-                      !canApproveRefund
-                        ? 'Chỉ nhân viên CSKH được phép cập nhật tài khoản nhận hoàn'
+                      !canUpdateRefundBank
+                        ? 'Chỉ nhân viên CSKH mới được phép cập nhật tài khoản nhận hoàn của khách'
                         : undefined
                     }
                   >
                     <span>
-                      <Button block disabled={!canApproveRefund} onClick={openBankModal}>
+                      <Button block disabled={!canUpdateRefundBank} onClick={openBankModal}>
                         Cập nhật tài khoản nhận hoàn
                       </Button>
                     </span>
@@ -555,7 +556,7 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
                   <Tooltip
                     title={
                       !canApproveRefund
-                        ? 'Chỉ nhân viên CSKH được phép hủy lệnh chi hoàn lỗi'
+                        ? 'Chỉ Quản trị viên (ADMIN) mới được phép hủy lệnh chi hoàn lỗi'
                         : undefined
                     }
                   >
@@ -577,7 +578,7 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
                 <Tooltip
                   title={
                     !canApproveRefund
-                      ? 'Chỉ nhân viên CSKH được xác nhận đối soát hoàn tiền'
+                      ? 'Chỉ Quản trị viên (ADMIN) mới được phép xác nhận đã chuyển khoản'
                       : undefined
                   }
                 >
@@ -607,16 +608,20 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
         onOk={() => void handleReject()}
         okText="Xác nhận từ chối"
         cancelText="Hủy"
-        okButtonProps={{ danger: true }}
+        okButtonProps={{ danger: true, disabled: rejectReason.trim().length < 5 }}
         confirmLoading={rejectMutation.isPending}
       >
-        <Input.TextArea
-          rows={3}
-          value={rejectReason}
-          onChange={(e) => setRejectReason(e.target.value)}
-          placeholder="Nhập lý do từ chối..."
-          style={{ marginTop: 8 }}
-        />
+        <div style={{ marginTop: 8 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
+            Lý do từ chối (bắt buộc, tối thiểu 5 ký tự) *
+          </div>
+          <Input.TextArea
+            rows={3}
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+            placeholder="Nhập lý do từ chối chi hoàn để gửi thông báo tới khách hàng..."
+          />
+        </div>
       </Modal>
 
       <Modal

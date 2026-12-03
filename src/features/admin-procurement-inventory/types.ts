@@ -6,6 +6,7 @@ export type PurchaseOrderStatus =
   | 'SENT'
   | 'PARTIALLY_RECEIVED'
   | 'RECEIVED'
+  | 'CLOSED_SHORT'
   | 'CANCELLED'
 
 export type StockMovementReason =
@@ -48,6 +49,8 @@ export interface PurchaseOrderDetail {
   expected_date: string | null
   sent_at: string | null
   shortage_resolution: 'EMERGENCY_PO' | 'SHORTAGE_P6' | null
+  parent_po_id?: string | null
+  emergency_po_code?: string | null
   items: PurchaseOrderItem[]
 }
 

@@ -1,5 +1,7 @@
+import { getMockTimeline } from '../../shared/admin/mockDates'
 import {
   ADMIN_STORAGE_KEYS,
+  getCurrentMockSession,
   recomputeOrderCompletionByCode,
   syncAdminCaseAndRefundToCustomer,
   syncAdminOrderCancelToCustomer,
@@ -30,30 +32,33 @@ const ADMIN_CASES_KEY = ADMIN_STORAGE_KEYS.cases
 const ADMIN_REFUNDS_KEY = ADMIN_STORAGE_KEYS.refunds
 const CONSULTATIONS_KEY = ADMIN_STORAGE_KEYS.consultations
 
-const SEED_CONSULTATIONS: ConsultationTicket[] = [
-  {
-    id: 'cons-002',
-    ticket_code: 'TV-2611-0018',
-    topic: 'Thắc mắc thực đơn & dị ứng',
-    question:
-      'Mình bị dị ứng tôm và đậu phộng, đặt gói FIT 3 thì ghi chú trực tiếp trong đơn bếp có tách riêng giúp không?',
-    status: 'OPEN',
-    reply: null,
-    created_at: '2026-11-30T08:20:00+07:00',
-    replied_at: null,
-  },
-  {
-    id: 'cons-001',
-    ticket_code: 'TV-2611-0012',
-    topic: 'Tư vấn chọn gói & calo',
-    question: 'Mình cao 1m62 nặng 56kg, tập gym 3 buổi/tuần thì nên chọn gói FIT 3 hay FULL?',
-    status: 'ANSWERED',
-    reply:
-      'Chào bạn, với mục tiêu giảm mỡ nhẹ và tập 3 buổi/tuần, gói FIT 3 (Trưa & Tối, 1.100–1.200 kcal) kết hợp bữa sáng nhẹ sẽ rất phù hợp. Nếu bạn muốn bếp lo trọn 3 bữa cả ngày có thể chọn gói FULL nhé!',
-    created_at: '2026-11-28T09:15:00+07:00',
-    replied_at: '2026-11-28T09:42:00+07:00',
-  },
-]
+function buildSeedConsultations(): ConsultationTicket[] {
+  const tl = getMockTimeline()
+  return [
+    {
+      id: 'cons-002',
+      ticket_code: `TV-${tl.yymm}-0018`,
+      topic: 'Thắc mắc thực đơn & dị ứng',
+      question:
+        'Mình bị dị ứng tôm và đậu phộng, đặt gói FIT 3 thì ghi chú trực tiếp trong đơn bếp có tách riêng giúp không?',
+      status: 'OPEN',
+      reply: null,
+      created_at: `${tl.dayX}T08:20:00+07:00`,
+      replied_at: null,
+    },
+    {
+      id: 'cons-001',
+      ticket_code: `TV-${tl.yymm}-0012`,
+      topic: 'Tư vấn chọn gói & calo',
+      question: 'Mình cao 1m62 nặng 56kg, tập gym 3 buổi/tuần thì nên chọn gói FIT 3 hay FULL?',
+      status: 'ANSWERED',
+      reply:
+        'Chào bạn, với mục tiêu giảm mỡ nhẹ và tập 3 buổi/tuần, gói FIT 3 (Trưa & Tối, 1.100–1.200 kcal) kết hợp bữa sáng nhẹ sẽ rất phù hợp. Nếu bạn muốn bếp lo trọn 3 bữa cả ngày có thể chọn gói FULL nhé!',
+      created_at: `${tl.dayXMinus2}T09:15:00+07:00`,
+      replied_at: `${tl.dayXMinus2}T09:42:00+07:00`,
+    },
+  ]
+}
 
 function readOrSeed<T>(key: string, seeder: () => T): T {
   try {
@@ -310,26 +315,49 @@ export async function resolveAdminSupportCase(
     if (!target) throw new Error('Không tìm thấy yêu cầu hỗ trợ.')
 
     const nowIso = new Date().toISOString()
+    const actorUserId = getCurrentMockSession()?.user.id ?? '01937001-0000-7000-8000-000000000003'
     let updatedCase: AdminSupportCaseRecord
+
+    if (target.case_type === 'DELIVERY_FAILED' && !payload.delivery_failed_reason) {
+      throw new Error('Vui lòng xác minh và chọn nguyên nhân giao thất bại trước khi xử lý.')
+    }
+    if (
+      target.case_type === 'DELIVERY_FAILED' &&
+      payload.delivery_failed_reason === 'CUSTOMER_ABSENT' &&
+      payload.decision === 'ACCEPT_REFUND'
+    ) {
+      throw new Error(
+        'Trường hợp khách vắng mặt không phát sinh hoàn tiền — vui lòng chọn đóng hồ sơ không hoàn tiền.',
+      )
+    }
 
     if (payload.decision === 'REJECT_COMPLAINT') {
       if (target.case_type !== 'COMPLAINT') {
         throw new Error('Chỉ yêu cầu khiếu nại món mới được phép từ chối.')
       }
+      const rejectNote = payload.note?.trim() ?? ''
+      if (rejectNote.length < 5) {
+        throw new Error(
+          'Vui lòng nhập lý do từ chối khiếu nại tối thiểu 5 ký tự để thông báo cho khách hàng.',
+        )
+      }
+      const updatedDescription = target.description.includes('[Phản hồi từ chối của CSKH]:')
+        ? target.description
+        : `${target.description}\n\n[Phản hồi từ chối của CSKH]: ${rejectNote}`
       updatedCase = {
         ...target,
+        description: updatedDescription,
         status: 'REJECTED',
         resolved_at: nowIso,
         has_active_refund: false,
-        handled_by_user_id: '01937001-0000-7000-8000-000000000003',
+        handled_by_user_id: actorUserId,
       }
       const nextRefunds = refunds.map((r) =>
         r.support_case_id === target.id && (r.status === 'PENDING' || r.status === 'FAILED')
           ? {
               ...r,
               status: 'CANCELLED' as const,
-              failure_reason:
-                payload.note?.trim() || 'CSKH đã từ chối khiếu nại — hủy lệnh hoàn tiền liên quan.',
+              failure_reason: rejectNote,
             }
           : r,
       )
@@ -341,7 +369,7 @@ export async function resolveAdminSupportCase(
         status: 'RESOLVED',
         resolved_at: nowIso,
         has_active_refund: false,
-        handled_by_user_id: '01937001-0000-7000-8000-000000000003',
+        handled_by_user_id: actorUserId,
       }
       const nextRefunds = refunds.map((r) =>
         r.support_case_id === target.id && (r.status === 'PENDING' || r.status === 'FAILED')
@@ -424,7 +452,7 @@ export async function resolveAdminSupportCase(
         refund_account_no: effectiveAccountNo,
         refund_account_name: effectiveAccountName,
         has_active_refund: true,
-        handled_by_user_id: '01937001-0000-7000-8000-000000000003',
+        handled_by_user_id: actorUserId,
       }
     }
 
@@ -448,7 +476,7 @@ export async function resolveAdminSupportCase(
 export async function getAdminConsultations(signal?: AbortSignal): Promise<ConsultationTicket[]> {
   if (isMockEnabled()) {
     await mockDelay(180, signal)
-    return readOrSeed(CONSULTATIONS_KEY, () => SEED_CONSULTATIONS)
+    return readOrSeed(CONSULTATIONS_KEY, buildSeedConsultations)
   }
   return apiRequest<ConsultationTicket[]>('/admin/consultations', { signal })
 }
@@ -459,7 +487,7 @@ export async function replyAdminConsultation(
 ): Promise<ConsultationTicket> {
   if (isMockEnabled()) {
     await mockDelay(200)
-    const list = readOrSeed(CONSULTATIONS_KEY, () => SEED_CONSULTATIONS)
+    const list = readOrSeed(CONSULTATIONS_KEY, buildSeedConsultations)
     let updated: ConsultationTicket | null = null
     const next = list.map((t) => {
       if (t.id !== ticket_id) return t
@@ -515,11 +543,12 @@ export async function approveAdminRefund(refund_id: string): Promise<AdminRefund
     }
 
     const nowIso = new Date().toISOString()
+    const approverId = getCurrentMockSession()?.user.id ?? '01937001-0000-7000-8000-000000000002'
     const updated: AdminRefundRecord = {
       ...target,
       status: 'PROCESSING',
       payos_payout_id: `POUT-SIM-${Date.now().toString().slice(-6)}`,
-      approved_by_user_id: '01937001-0000-7000-8000-000000000003',
+      approved_by_user_id: approverId,
       approved_at: nowIso,
       failure_reason: null,
       already_refunded_amount: dynamicAlreadyRefunded,
@@ -593,18 +622,23 @@ export async function rejectAdminRefund(
     if (target.status !== 'PENDING' && target.status !== 'FAILED') {
       throw new Error('Không thể hủy lệnh chi hoàn đang xử lý hoặc đã hoàn tất.')
     }
+    const reasonText = payload.reason.trim()
+    if (reasonText.length < 5) {
+      throw new Error('Vui lòng nhập lý do từ chối tối thiểu 5 ký tự.')
+    }
 
     const nowIso = new Date().toISOString()
     const updated: AdminRefundRecord = {
       ...target,
       status: 'CANCELLED',
-      failure_reason: payload.reason.trim() || 'CSKH từ chối duyệt hoàn tiền.',
+      failure_reason: reasonText,
     }
 
     writeStorage(
       ADMIN_REFUNDS_KEY,
       refunds.map((r) => (r.id === payload.refund_id ? updated : r)),
     )
+    const parentCase = cases.find((c) => c.id === target.support_case_id)
     writeStorage(
       ADMIN_CASES_KEY,
       cases.map((c) =>
@@ -619,6 +653,9 @@ export async function rejectAdminRefund(
       ),
     )
     syncAdminCaseAndRefundToCustomer(target.support_case_id)
+    if (parentCase?.case_type === 'DELIVERY_FAILED') {
+      recomputeOrderCompletionByCode(target.order_code)
+    }
     return updated
   }
 

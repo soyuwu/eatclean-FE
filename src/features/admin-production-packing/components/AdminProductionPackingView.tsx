@@ -15,8 +15,10 @@ import {
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useAdminContext } from '../../../shared/admin/AdminContext'
+import { getMockTimeline } from '../../../shared/admin/mockDates'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import { formatDateVn, formatKcal, formatMacroSummary } from '../../../shared/utils/format'
+import { findUnreadyQcItems } from '../api'
 import {
   useCompletePacking,
   useMarkBatchPortioned,
@@ -24,7 +26,11 @@ import {
   useRecordBatchQc,
   useTogglePackingItem,
 } from '../hooks'
-import type { OrderPackingDetail, ProductionBatchDetail } from '../types'
+import type {
+  OrderPackingDetail,
+  OrderPackingItemDetail,
+  ProductionBatchDetail,
+} from '../types'
 
 export interface AdminProductionPackingViewProps {
   deliveryDate: string
@@ -41,7 +47,7 @@ export function AdminProductionPackingView({
   deliveryDate,
   searchKeyword = '',
 }: AdminProductionPackingViewProps) {
-  const { message } = AntdApp.useApp()
+  const { message, modal } = AntdApp.useApp()
   const { hasRole, roleCode, clearSearch } = useAdminContext()
   const isKitchen = hasRole('KITCHEN')
   const isPacker = hasRole('PACKER')
@@ -58,7 +64,7 @@ export function AdminProductionPackingView({
   const slots = data?.cold_storage_slots ?? []
 
   const [qcBatch, setQcBatch] = useState<ProductionBatchDetail | null>(null)
-  const [coreTemp, setCoreTemp] = useState<number>(3.8)
+  const [coreTemp, setCoreTemp] = useState<number | null>(null)
   const [qcNote, setQcNote] = useState<string>('')
   const [labelPreviewBatch, setLabelPreviewBatch] = useState<ProductionBatchDetail | null>(null)
   const [bulkLabelsOpen, setBulkLabelsOpen] = useState(false)
@@ -135,6 +141,10 @@ export function AdminProductionPackingView({
 
   const handleSaveQc = async () => {
     if (!qcBatch) return
+    if (coreTemp === null || Number.isNaN(coreTemp)) {
+      message.warning('Vui lòng nhập nhiệt độ lõi đo được trước khi lưu.')
+      return
+    }
     try {
       const res = await recordQcMutation.mutateAsync({
         production_batch_id: qcBatch.id,
@@ -184,6 +194,45 @@ export function AdminProductionPackingView({
     }
   }
 
+  const handleConfirmToggleMissing = (
+    packing: OrderPackingDetail,
+    item: OrderPackingItemDetail,
+  ) => {
+    if (!item.is_missing) {
+      modal.confirm({
+        title: 'Xác nhận báo thiếu hộp suất ăn?',
+        content: (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+            <div>
+              <strong>Món:</strong> [{MEAL_SLOT_LABEL[item.meal_slot]}] {item.dish_name}
+            </div>
+            <div>
+              <strong>Số lượng:</strong> 1 hộp (1 suất) · Túi{' '}
+              <strong className="tabular-nums">{packing.delivery_code}</strong>
+            </div>
+            <div style={{ color: 'var(--ec-danger)', fontSize: 13 }}>
+              Hệ thống sẽ tự động mở hồ sơ hỗ trợ thiếu hộp (SHORTAGE) để CSKH liên hệ hoàn tiền
+              cho khách hàng.
+            </div>
+          </div>
+        ),
+        okText: 'Xác nhận báo thiếu hộp',
+        okButtonProps: { danger: true },
+        cancelText: 'Hủy',
+        onOk: () =>
+          handleToggleItem(packing.id, item.id, 'MISSING', item.dish_name, item.is_missing),
+      })
+    } else {
+      modal.confirm({
+        title: 'Hủy đánh dấu báo thiếu hộp?',
+        content: `Bỏ đánh dấu thiếu hộp cho món "${item.dish_name}" (1 suất) trong túi ${packing.delivery_code}?`,
+        okText: 'Đồng ý',
+        cancelText: 'Giữ nguyên',
+        onOk: () =>
+          handleToggleItem(packing.id, item.id, 'MISSING', item.dish_name, item.is_missing),
+      })
+    }
+  }
   const handleCompletePacking = async () => {
     if (!activePacking) return
     try {
@@ -251,6 +300,7 @@ export function AdminProductionPackingView({
       width: 300,
       render: (_, r) => {
         const isExpiredForDelivery = Boolean(r.expiry_date && r.expiry_date < r.delivery_date)
+        const isPortioned = r.status === 'PORTIONED'
         const canPrintLabel =
           isKitchen &&
           (r.status === 'QC_PASSED' || r.status === 'PORTIONED') &&
@@ -268,16 +318,22 @@ export function AdminProductionPackingView({
           >
             <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'nowrap' }}>
               <Tooltip
-                title={!isKitchen ? 'Chỉ nhân viên Bếp mới được ghi nhận nhiệt độ QC' : undefined}
+                title={
+                  !isKitchen
+                    ? 'Chỉ nhân viên Bếp mới được ghi nhận nhiệt độ QC'
+                    : isPortioned
+                      ? 'Mẻ đã hoàn tất chia suất — khóa nhập lại QC'
+                      : undefined
+                }
               >
                 <span>
                   <Button
                     size="small"
                     type="default"
-                    disabled={!isKitchen}
+                    disabled={!isKitchen || isPortioned}
                     onClick={() => {
                       setQcBatch(r)
-                      setCoreTemp(r.core_temp_c ?? 3.8)
+                      setCoreTemp(r.core_temp_c ?? null)
                       setQcNote(r.qc_note ?? '')
                     }}
                   >
@@ -342,18 +398,43 @@ export function AdminProductionPackingView({
     selectedSlot && selectedSlot.used_bags >= selectedSlot.capacity_bags,
   )
 
+  const unreadyQcItems = useMemo(
+    () => (activePacking ? findUnreadyQcItems(activePacking, batches) : []),
+    [activePacking, batches],
+  )
+  const unreadyQcByItemId = useMemo(
+    () => new Map(unreadyQcItems.map((u) => [u.itemId, u])),
+    [unreadyQcItems],
+  )
+
   const packingBlockReason = useMemo(() => {
     if (!activePacking) return null
     if (!isPacker) return 'Chỉ nhân viên Đóng gói mới được xác nhận hoàn tất đóng gói.'
     if (!activePacking.tracking_code)
       return 'Túi chưa có mã vận đơn — cần đặt lại chuyến trước khi in phiếu A6 và đóng gói.'
+    if (unreadyQcItems.length > 0) {
+      const details = unreadyQcItems.map((u) => `"${u.dishName}" (${u.reason})`).join('; ')
+      return `Chặn đóng gói — món thuộc mẻ chưa đạt QC hợp lệ: ${details}.`
+    }
     if (!allPackingItemsHandled)
       return 'Cần tick đủ mọi hộp hoặc đánh dấu báo thiếu trước khi hoàn tất đóng gói.'
     if (!selectedSlot) return 'Vui lòng chọn kệ kho lạnh.'
     if (isSelectedSlotFull)
       return `Kệ kho lạnh "${selectedSlot.code}" đã đầy sức chứa (${selectedSlot.used_bags}/${selectedSlot.capacity_bags} túi).`
     return null
-  }, [activePacking, isPacker, allPackingItemsHandled, selectedSlot, isSelectedSlotFull])
+  }, [
+    activePacking,
+    isPacker,
+    unreadyQcItems,
+    allPackingItemsHandled,
+    selectedSlot,
+    isSelectedSlotFull,
+  ])
+
+  const timelineHint = useMemo(() => {
+    const tl = getMockTimeline()
+    return `Chọn ngày giao ${formatDateVn(tl.dayX)} hoặc ${formatDateVn(tl.dayXPlus1)} trên thanh Topbar để xem lệnh sản xuất mẫu.`
+  }, [])
 
   const printablePackings = packings.filter((p) => Boolean(p.tracking_code))
   const blockedA6Packings = packings.filter((p) => !p.tracking_code)
@@ -366,7 +447,7 @@ export function AdminProductionPackingView({
       onRetry={() => void query.refetch()}
       isEmpty={!data || (batches.length === 0 && packings.length === 0)}
       emptyTitle={`Chưa có lệnh sản xuất & đóng gói cho ngày ${formatDateVn(deliveryDate)}`}
-      emptyDescription="Chọn ngày giao 30/11/2026 hoặc 01/12/2026 trên thanh Topbar để xem lệnh sản xuất mẫu."
+      emptyDescription={timelineHint}
       loadingSkeleton={
         <div className="ec-card" style={{ padding: 20 }}>
           <Skeleton active paragraph={{ rows: 6 }} />
@@ -563,6 +644,7 @@ export function AdminProductionPackingView({
                             const isTogglingThis =
                               toggleItemMutation.isPending &&
                               toggleItemMutation.variables?.item_id === item.id
+                            const unreadyInfo = unreadyQcByItemId.get(item.id)
                             return (
                               <div
                                 key={item.id}
@@ -570,34 +652,52 @@ export function AdminProductionPackingView({
                                 style={{
                                   backgroundColor: item.is_missing
                                     ? 'var(--ec-danger-soft)'
-                                    : item.is_checked
-                                      ? 'var(--ec-primary-soft)'
-                                      : 'var(--ec-surface-low)',
+                                    : unreadyInfo
+                                      ? 'var(--ec-warning-soft)'
+                                      : item.is_checked
+                                        ? 'var(--ec-primary-soft)'
+                                        : 'var(--ec-surface-low)',
                                 }}
                               >
-                                <Checkbox
-                                  checked={item.is_checked}
-                                  disabled={!isPacker || activePacking.delivery_status === 'PACKED'}
-                                  onChange={() =>
-                                    void handleToggleItem(
-                                      activePacking.id,
-                                      item.id,
-                                      'CHECK',
-                                      item.dish_name,
-                                      item.is_missing,
-                                    )
-                                  }
-                                >
-                                  <span style={{ fontWeight: 600 }}>
-                                    [{MEAL_SLOT_LABEL[item.meal_slot]}] {item.dish_name}
-                                  </span>
-                                </Checkbox>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                                  <Checkbox
+                                    checked={item.is_checked}
+                                    disabled={!isPacker || activePacking.delivery_status === 'PACKED'}
+                                    onChange={() =>
+                                      void handleToggleItem(
+                                        activePacking.id,
+                                        item.id,
+                                        'CHECK',
+                                        item.dish_name,
+                                        item.is_missing,
+                                      )
+                                    }
+                                  >
+                                    <span style={{ fontWeight: 600 }}>
+                                      [{MEAL_SLOT_LABEL[item.meal_slot]}] {item.dish_name}
+                                    </span>
+                                  </Checkbox>
+                                  {unreadyInfo && (
+                                    <span
+                                      style={{
+                                        fontSize: 11.5,
+                                        color: 'var(--ec-danger)',
+                                        fontWeight: 600,
+                                        paddingLeft: 24,
+                                      }}
+                                    >
+                                      Chặn đóng gói: mẻ {unreadyInfo.reason}
+                                    </span>
+                                  )}
+                                </div>
 
                                 <Tooltip
                                   title={
                                     !isPacker
                                       ? 'Chỉ nhân viên Đóng gói mới được báo thiếu hộp'
-                                      : undefined
+                                      : activePacking.delivery_status === 'PACKED'
+                                        ? 'Túi hàng đã đóng gói hoàn tất'
+                                        : undefined
                                   }
                                 >
                                   <span>
@@ -609,15 +709,7 @@ export function AdminProductionPackingView({
                                       disabled={
                                         !isPacker || activePacking.delivery_status === 'PACKED'
                                       }
-                                      onClick={() =>
-                                        void handleToggleItem(
-                                          activePacking.id,
-                                          item.id,
-                                          'MISSING',
-                                          item.dish_name,
-                                          item.is_missing,
-                                        )
-                                      }
+                                      onClick={() => handleConfirmToggleMissing(activePacking, item)}
                                     >
                                       {item.is_missing ? 'Đã báo thiếu hộp' : 'Báo thiếu hộp'}
                                     </Button>
@@ -661,7 +753,16 @@ export function AdminProductionPackingView({
                               </span>
                             </Tooltip>
                             {packingBlockReason && (
-                              <span className="ec-meta-text" style={{ color: 'var(--ec-warning)' }}>
+                              <span
+                                className="ec-meta-text"
+                                style={{
+                                  color:
+                                    unreadyQcItems.length > 0 || !activePacking.tracking_code
+                                      ? 'var(--ec-danger)'
+                                      : 'var(--ec-warning)',
+                                  fontWeight: 600,
+                                }}
+                              >
                                 {packingBlockReason}
                               </span>
                             )}
@@ -685,20 +786,31 @@ export function AdminProductionPackingView({
         onOk={() => void handleSaveQc()}
         okText="Lưu kết quả QC"
         cancelText="Hủy"
+        okButtonProps={{ disabled: coreTemp === null }}
         confirmLoading={recordQcMutation.isPending}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 8 }}>
           <div>
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
-              Nhiệt độ lõi sau làm lạnh nhanh (°C — đạt chuẩn ≤ 5.0°C)
+              Nhiệt độ lõi sau làm lạnh nhanh (°C — đạt chuẩn ≤ 5.0°C) *
             </div>
             <InputNumber
               step={0.1}
+              min={-10}
+              max={100}
               value={coreTemp}
-              onChange={(v) => setCoreTemp(Number(v ?? 0))}
+              placeholder="Nhập nhiệt độ lõi đo thực tế (VD: 3.8)"
+              onChange={(v) =>
+                setCoreTemp(typeof v === 'number' && !Number.isNaN(v) ? v : null)
+              }
               style={{ width: '100%' }}
               addonAfter="°C"
             />
+            {coreTemp === null && (
+              <div className="ec-meta-text" style={{ marginTop: 4, color: 'var(--ec-warning)' }}>
+                Bắt buộc đo và nhập nhiệt độ lõi thực tế trước khi lưu kết quả QC.
+              </div>
+            )}
           </div>
           <div>
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Ghi chú QC</div>

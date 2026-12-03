@@ -1,3 +1,4 @@
+import { getMockTimeline } from '../../shared/admin/mockDates'
 import {
   ADMIN_STORAGE_KEYS,
   DEMO_CUSTOMER_PROFILE_ID,
@@ -33,30 +34,33 @@ import type {
 const SUPPORT_CASES_STORAGE_KEY = STOREFRONT_STORAGE_KEYS.supportCases
 const CONSULTATIONS_STORAGE_KEY = ADMIN_STORAGE_KEYS.consultations
 
-const SEED_CONSULTATIONS: ConsultationTicket[] = [
-  {
-    id: 'cons-002',
-    ticket_code: 'TV-2611-0018',
-    topic: 'Thắc mắc thực đơn & dị ứng',
-    question:
-      'Mình bị dị ứng tôm và đậu phộng, đặt gói FIT 3 thì ghi chú trực tiếp trong đơn bếp có tách riêng giúp không?',
-    status: 'OPEN',
-    reply: null,
-    created_at: '2026-11-30T08:20:00+07:00',
-    replied_at: null,
-  },
-  {
-    id: 'cons-001',
-    ticket_code: 'TV-2611-0012',
-    topic: 'Tư vấn chọn gói & calo',
-    question: 'Mình cao 1m62 nặng 56kg, tập gym 3 buổi/tuần thì nên chọn gói FIT 3 hay FULL?',
-    status: 'ANSWERED',
-    reply:
-      'Chào bạn, với mục tiêu giảm mỡ nhẹ và tập 3 buổi/tuần, gói FIT 3 (Trưa & Tối, 1.100–1.200 kcal) kết hợp bữa sáng nhẹ sẽ rất phù hợp. Nếu bạn muốn bếp lo trọn 3 bữa cả ngày có thể chọn gói FULL nhé!',
-    created_at: '2026-11-28T09:15:00+07:00',
-    replied_at: '2026-11-28T09:42:00+07:00',
-  },
-]
+function buildSeedConsultations(): ConsultationTicket[] {
+  const tl = getMockTimeline()
+  return [
+    {
+      id: 'cons-002',
+      ticket_code: `TV-${tl.yymm}-0018`,
+      topic: 'Thắc mắc thực đơn & dị ứng',
+      question:
+        'Mình bị dị ứng tôm và đậu phộng, đặt gói FIT 3 thì ghi chú trực tiếp trong đơn bếp có tách riêng giúp không?',
+      status: 'OPEN',
+      reply: null,
+      created_at: `${tl.dayX}T08:20:00+07:00`,
+      replied_at: null,
+    },
+    {
+      id: 'cons-001',
+      ticket_code: `TV-${tl.yymm}-0012`,
+      topic: 'Tư vấn chọn gói & calo',
+      question: 'Mình cao 1m62 nặng 56kg, tập gym 3 buổi/tuần thì nên chọn gói FIT 3 hay FULL?',
+      status: 'ANSWERED',
+      reply:
+        'Chào bạn, với mục tiêu giảm mỡ nhẹ và tập 3 buổi/tuần, gói FIT 3 (Trưa & Tối, 1.100–1.200 kcal) kết hợp bữa sáng nhẹ sẽ rất phù hợp. Nếu bạn muốn bếp lo trọn 3 bữa cả ngày có thể chọn gói FULL nhé!',
+      created_at: `${tl.dayXMinus2}T09:15:00+07:00`,
+      replied_at: `${tl.dayXMinus2}T09:42:00+07:00`,
+    },
+  ]
+}
 
 function loadMockSupportCases(): SupportCaseDetail[] {
   return readOrSeed<SupportCaseDetail[]>(SUPPORT_CASES_STORAGE_KEY, buildSeedSupportCases)
@@ -354,7 +358,7 @@ export async function submitRefundAccount(
 export async function getConsultations(signal?: AbortSignal): Promise<ConsultationTicket[]> {
   if (isMockEnabled()) {
     await mockDelay(180, signal)
-    return readOrSeed<ConsultationTicket[]>(CONSULTATIONS_STORAGE_KEY, () => SEED_CONSULTATIONS)
+    return readOrSeed<ConsultationTicket[]>(CONSULTATIONS_STORAGE_KEY, buildSeedConsultations)
   }
   return apiRequest<ConsultationTicket[]>('/consultations/me', { signal })
 }
@@ -371,7 +375,7 @@ export async function createConsultation(
     const session = getCurrentMockSession()
     const current = readOrSeed<ConsultationTicket[]>(
       CONSULTATIONS_STORAGE_KEY,
-      () => SEED_CONSULTATIONS,
+      buildSeedConsultations,
     )
     const nextTicket: ConsultationTicket = {
       id: `cons-${Date.now()}`,

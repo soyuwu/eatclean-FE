@@ -291,13 +291,23 @@ export function AdminPlanningBomView({
             </div>
 
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-              <Button
-                type="default"
-                disabled={data.materials.length === 0}
-                onClick={() => downloadBomCsv(data.plan.delivery_date, data.materials)}
+              <Tooltip
+                title={
+                  data.materials.length === 0
+                    ? 'Chưa có bảng BOM nguyên liệu để xuất CSV'
+                    : undefined
+                }
               >
-                Xuất CSV / BOM
-              </Button>
+                <span>
+                  <Button
+                    type="default"
+                    disabled={data.materials.length === 0}
+                    onClick={() => downloadBomCsv(data.plan.delivery_date, data.materials)}
+                  >
+                    Xuất CSV / BOM
+                  </Button>
+                </span>
+              </Tooltip>
               <Tooltip title={cutoffDisabledTooltip}>
                 <span>
                   <Button

@@ -21,6 +21,7 @@ import { useProductionPacking } from '../../admin-production-packing/hooks'
 import { toIsoDate } from '../../meal-catalog/schedule'
 import {
   useApprovePo,
+  useCloseShortPo,
   useCreateManualPo,
   useCreateSupplier,
   useDiscardLot,
@@ -55,6 +56,7 @@ const PO_STATUS_FILTERS: { key: 'ALL' | PurchaseOrderStatus; label: string }[] =
   { key: 'SENT', label: 'Đã gửi NCC' },
   { key: 'PARTIALLY_RECEIVED', label: 'Nhận một phần' },
   { key: 'RECEIVED', label: 'Đã nhập đủ' },
+  { key: 'CLOSED_SHORT', label: 'Đóng – nhận thiếu' },
   { key: 'CANCELLED', label: 'Đã hủy' },
 ]
 
@@ -85,6 +87,7 @@ export function AdminProcurementInventoryView({
   const sendPoMutation = useSendPo()
   const receivePoMutation = useReceivePo()
   const resolveShortageMutation = useResolvePoShortage()
+  const closeShortPoMutation = useCloseShortPo()
   const createManualPoMutation = useCreateManualPo()
   const issueFefoMutation = useIssueFefo()
   const discardLotMutation = useDiscardLot()
@@ -111,6 +114,7 @@ export function AdminProcurementInventoryView({
   const suppliers = data?.suppliers ?? []
 
   const [statusFilter, setStatusFilter] = useState<'ALL' | PurchaseOrderStatus>('ALL')
+  const [lotStockFilter, setLotStockFilter] = useState<'IN_STOCK' | 'DEPLETED' | 'ALL'>('IN_STOCK')
   const [selectedPoId, setSelectedPoId] = useState<string>('')
   const [receiveQtyMap, setReceiveQtyMap] = useState<Record<string, number>>({})
   const [lotCodeMap, setLotCodeMap] = useState<Record<string, string>>({})
@@ -164,15 +168,28 @@ export function AdminProcurementInventoryView({
     })
   }, [pos, statusFilter, q])
 
+  const inStockLotsCount = useMemo(
+    () => lots.filter((l) => l.quantity_on_hand > 0).length,
+    [lots],
+  )
+  const depletedLotsCount = lots.length - inStockLotsCount
+
   const filteredLots = useMemo(
     () =>
-      lots.filter(
-        (l) =>
+      lots.filter((l) => {
+        const matchStock =
+          lotStockFilter === 'ALL'
+            ? true
+            : lotStockFilter === 'IN_STOCK'
+              ? l.quantity_on_hand > 0
+              : l.quantity_on_hand <= 0
+        const matchSearch =
           !q ||
           l.lot_code.toLowerCase().includes(q) ||
-          l.ingredient_name.toLowerCase().includes(q),
-      ),
-    [lots, q],
+          l.ingredient_name.toLowerCase().includes(q)
+        return matchStock && matchSearch
+      }),
+    [lots, lotStockFilter, q],
   )
 
   const filteredSuppliers = useMemo(
@@ -249,12 +266,25 @@ export function AdminProcurementInventoryView({
     try {
       await resolveShortageMutation.mutateAsync({ po_id: po.id, strategy })
       if (strategy === 'EMERGENCY_PO') {
-        message.success(`Đã tạo đơn mua bù khẩn cho ${po.po_code}.`)
+        message.success(
+          `Đã tạo đơn mua bù khẩn ${po.po_code}-BU. Khi đơn bù nhập đủ kho, ${po.po_code} sẽ tự động chuyển "Đóng – nhận thiếu".`,
+        )
       } else {
-        message.info(`Đã báo bếp ghi nhận thiếu hàng và mở hoàn tiền cho ${po.po_code}.`)
+        message.info(
+          `Đã báo bếp ghi nhận thiếu hàng, mở hoàn tiền và đóng ${po.po_code} (Đóng – nhận thiếu).`,
+        )
       }
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không thể xử lý thiếu hàng')
+    }
+  }
+
+  const handleCloseShortPo = async (po: PurchaseOrderDetail) => {
+    try {
+      await closeShortPoMutation.mutateAsync(po.id)
+      message.success(`Đã chuyển đơn ${po.po_code} sang trạng thái "Đóng – nhận thiếu".`)
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'Không thể đóng PO nhận thiếu')
     }
   }
 
@@ -642,7 +672,8 @@ export function AdminProcurementInventoryView({
     activePo &&
       (activePo.status === 'SENT' ||
         activePo.status === 'PARTIALLY_RECEIVED' ||
-        activePo.status === 'RECEIVED'),
+        activePo.status === 'RECEIVED' ||
+        activePo.status === 'CLOSED_SHORT'),
   )
   const isPartialLoading =
     receivePoMutation.isPending && receivePoMutation.variables?.is_partial === true
@@ -1054,14 +1085,42 @@ export function AdminProcurementInventoryView({
                               .join(', ')}
                           </div>
                           {activePo.shortage_resolution ? (
-                            <StatusChip
-                              label={
-                                activePo.shortage_resolution === 'EMERGENCY_PO'
-                                  ? 'Đã tạo PO mua bù khẩn trong ngày X−2'
-                                  : 'Đã báo bếp/đóng gói ghi nhận thiếu hàng → mở hoàn tiền'
-                              }
-                              tone="brand"
-                            />
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                flexWrap: 'wrap',
+                                gap: 10,
+                              }}
+                            >
+                              <StatusChip
+                                label={
+                                  activePo.shortage_resolution === 'EMERGENCY_PO'
+                                    ? `Đã tạo PO mua bù khẩn (${activePo.emergency_po_code ?? `${activePo.po_code}-BU`}) — sẽ tự đóng khi PO bù nhập đủ`
+                                    : 'Đã báo bếp/đóng gói ghi nhận thiếu hàng → mở hoàn tiền'
+                                }
+                                tone="brand"
+                              />
+                              <Tooltip
+                                title={
+                                  !isAdmin
+                                    ? 'Chỉ Quản trị viên mới được đóng PO nhận thiếu thủ công'
+                                    : undefined
+                                }
+                              >
+                                <span>
+                                  <Button
+                                    size="small"
+                                    disabled={!isAdmin}
+                                    loading={closeShortPoMutation.isPending}
+                                    onClick={() => void handleCloseShortPo(activePo)}
+                                  >
+                                    Đóng – nhận thiếu
+                                  </Button>
+                                </span>
+                              </Tooltip>
+                            </div>
                           ) : (
                             <div className="ec-shortage-options-grid">
                               <div className="ec-shortage-option-card">
@@ -1123,6 +1182,22 @@ export function AdminProcurementInventoryView({
                           )}
                         </div>
                       )}
+                      {activePo.status === 'CLOSED_SHORT' && (
+                        <div
+                          style={{
+                            padding: '10px 14px',
+                            borderRadius: 10,
+                            backgroundColor: 'var(--ec-primary-soft)',
+                            color: 'var(--ec-primary)',
+                            fontSize: 13,
+                            fontWeight: 600,
+                          }}
+                        >
+                          {activePo.shortage_resolution === 'EMERGENCY_PO'
+                            ? `PO gốc đã tự động đóng (nhận thiếu) vì PO bù ${activePo.emergency_po_code ?? `${activePo.po_code}-BU`} đã nhập đủ kho.`
+                            : 'PO đã đóng – nhận thiếu (đã báo bếp & chuyển hoàn tiền phần hụt).'}
+                        </div>
+                      )}
                     </section>
                   )}
                 </div>
@@ -1131,7 +1206,7 @@ export function AdminProcurementInventoryView({
           },
           {
             key: 'inventory',
-            label: `Tồn kho & Xuất FEFO (${lots.length} lô)`,
+            label: `Tồn kho & Xuất FEFO (${inStockLotsCount} lô còn tồn)`,
             children: (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
                 <section className="ec-card" style={{ padding: 20 }}>
@@ -1153,6 +1228,24 @@ export function AdminProcurementInventoryView({
                       tone="brand"
                     />
                   </div>
+                  <div className="ec-filter-row" style={{ marginBottom: 14 }}>
+                    {(
+                      [
+                        { key: 'IN_STOCK', label: `Còn tồn (${inStockLotsCount})` },
+                        { key: 'DEPLETED', label: `Đã hết (${depletedLotsCount})` },
+                        { key: 'ALL', label: `Tất cả (${lots.length})` },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.key}
+                        type="button"
+                        className={`ec-filter-chip${lotStockFilter === f.key ? ' is-active' : ''}`}
+                        onClick={() => setLotStockFilter(f.key)}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
                   <Table<InventoryLot>
                     rowKey="id"
                     columns={lotColumns}
@@ -1163,11 +1256,21 @@ export function AdminProcurementInventoryView({
                       emptyText: (
                         <Empty
                           image={Empty.PRESENTED_IMAGE_SIMPLE}
-                          description="Không tìm thấy lô tồn kho phù hợp"
+                          description={
+                            lotStockFilter === 'DEPLETED'
+                              ? 'Chưa có lô nào về 0 kg'
+                              : 'Không tìm thấy lô tồn kho phù hợp'
+                          }
                         >
-                          {Boolean(q) && (
-                            <Button size="small" onClick={clearSearch}>
-                              Xóa bộ lọc
+                          {(Boolean(q) || lotStockFilter !== 'ALL') && (
+                            <Button
+                              size="small"
+                              onClick={() => {
+                                setLotStockFilter('ALL')
+                                clearSearch()
+                              }}
+                            >
+                              Xem tất cả lô
                             </Button>
                           )}
                         </Empty>

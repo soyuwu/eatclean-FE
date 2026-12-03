@@ -61,8 +61,8 @@ export function useLogin() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (payload: LoginRequest) => login(payload),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: authAccountKeys.session })
+    onSuccess: (session) => {
+      queryClient.setQueryData(authAccountKeys.session, session)
       void queryClient.invalidateQueries({ queryKey: authAccountKeys.overview })
       void queryClient.invalidateQueries({ queryKey: ['tdee'] })
       void queryClient.invalidateQueries({ queryKey: ['cart'] })
@@ -77,8 +77,8 @@ export function useRegister() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (payload: RegisterRequest) => register(payload),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: authAccountKeys.session })
+    onSuccess: (session) => {
+      queryClient.setQueryData(authAccountKeys.session, session)
       void queryClient.invalidateQueries({ queryKey: authAccountKeys.overview })
       void queryClient.invalidateQueries({ queryKey: ['tdee'] })
       void queryClient.invalidateQueries({ queryKey: ['cart'] })

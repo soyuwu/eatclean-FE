@@ -1,5 +1,6 @@
 import {
   ADMIN_STORAGE_KEYS,
+  getCurrentMockSession,
   syncPackingCompletedToDispatch,
   syncPackingShortageToSupportCase,
 } from '../../shared/admin/mockSync'
@@ -10,9 +11,58 @@ import {
 } from './mock'
 import type {
   CompletePackingPayload,
+  OrderPackingDetail,
+  ProductionBatchDetail,
   ProductionPackingData,
   RecordQcPayload,
 } from './types'
+
+export interface UnreadyQcItem {
+  itemId: string
+  dishName: string
+  batchStatus: ProductionBatchDetail['status']
+  reason: string
+}
+
+export function findUnreadyQcItems(
+  packing: OrderPackingDetail,
+  batches: ProductionBatchDetail[],
+): UnreadyQcItem[] {
+  const result: UnreadyQcItem[] = []
+  for (const item of packing.items) {
+    if (item.is_missing) continue
+    const normalizedDish = item.dish_name.trim().toLowerCase()
+    const matchedBatch = batches.find((b) => b.dish_name.trim().toLowerCase() === normalizedDish)
+    if (!matchedBatch) continue
+
+    const isQcReady = matchedBatch.status === 'QC_PASSED' || matchedBatch.status === 'PORTIONED'
+    if (!isQcReady) {
+      const reason =
+        matchedBatch.core_temp_c !== null && matchedBatch.core_temp_c > 5.0
+          ? `nhiệt độ lõi ${matchedBatch.core_temp_c}°C vượt ngưỡng ≤ 5.0°C`
+          : matchedBatch.status === 'IN_PROGRESS'
+            ? 'đang nấu — chưa đạt QC'
+            : 'mới lên kế hoạch — chưa đạt QC'
+      result.push({
+        itemId: item.id,
+        dishName: item.dish_name,
+        batchStatus: matchedBatch.status,
+        reason,
+      })
+      continue
+    }
+
+    if (matchedBatch.expiry_date && matchedBatch.expiry_date < matchedBatch.delivery_date) {
+      result.push({
+        itemId: item.id,
+        dishName: item.dish_name,
+        batchStatus: matchedBatch.status,
+        reason: `HSD (${matchedBatch.expiry_date}) sớm hơn ngày giao`,
+      })
+    }
+  }
+  return result
+}
 
 const STORAGE_KEY = ADMIN_STORAGE_KEYS.production
 
@@ -70,6 +120,12 @@ export async function recordBatchQc(
       }
     }
     if (!targetBatch) throw new Error('Không tìm thấy lệnh sản xuất.')
+    if (targetBatch.status === 'PORTIONED') {
+      throw new Error('Mẻ đã hoàn tất chia suất — không thể nhập lại kết quả QC.')
+    }
+    if (typeof payload.core_temp_c !== 'number' || Number.isNaN(payload.core_temp_c)) {
+      throw new Error('Vui lòng nhập nhiệt độ lõi hợp lệ trước khi lưu.')
+    }
 
     targetBatch.core_temp_c = payload.core_temp_c
     targetBatch.qc_note = payload.qc_note.trim() || null
@@ -197,6 +253,11 @@ export async function completeOrderPacking(payload: CompletePackingPayload): Pro
     if (!packing.tracking_code) {
       throw new Error('Chặn đóng gói: Túi hàng chưa có mã vận đơn, chưa thể in phiếu giao A6.')
     }
+    const unreadyQc = findUnreadyQcItems(packing, targetDay.batches)
+    if (unreadyQc.length > 0) {
+      const details = unreadyQc.map((u) => `"${u.dishName}" (${u.reason})`).join(', ')
+      throw new Error(`Chặn đóng gói: Món thuộc mẻ chưa đạt QC hợp lệ — ${details}.`)
+    }
     const unhandled = packing.items.some((i) => !i.is_checked && !i.is_missing)
     if (unhandled) {
       throw new Error('Cần tick đủ hộp hoặc đánh dấu báo thiếu trước khi hoàn tất đóng gói.')
@@ -211,7 +272,8 @@ export async function completeOrderPacking(payload: CompletePackingPayload): Pro
 
     packing.delivery_status = 'PACKED'
     packing.cold_storage_slot_id = payload.cold_storage_slot_id
-    packing.packed_by_user_id = '01937001-0000-7000-8000-000000000006'
+    packing.packed_by_user_id =
+      getCurrentMockSession()?.user.id ?? '01937001-0000-7000-8000-000000000006'
     packing.packed_at = new Date().toISOString()
     slot.used_bags += 1
 

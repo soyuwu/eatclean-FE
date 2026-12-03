@@ -1,26 +1,17 @@
-import {
-  addBusinessDays,
-  addDays,
-  buildFiveDaySchedule,
-  getMinSelectableDeliveryDate,
-  isWeekend,
-  parseIsoDate,
-  toIsoDate,
-} from '../meal-catalog/schedule'
+import { getMockTimeline } from '../../shared/admin/mockDates'
+import { addDays } from '../meal-catalog/schedule'
 import type { CustomerOrderDetail } from './types'
 
 export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
-  const now = new Date()
+  const tl = getMockTimeline()
+  const now = tl.now
   const todayIso = now.toISOString()
 
-  // Order 1: Placed TODAY (before 23:59 of order date x -> customer can adjust delivery dates)
-  const minStart = toIsoDate(getMinSelectableDeliveryDate(now))
-  const todayOrderSchedule = buildFiveDaySchedule(minStart, [])
-
+  // Order 1: Placed TODAY (before 23:59 -> customer can adjust delivery dates & cancel 100%)
   const order1: CustomerOrderDetail = {
     order: {
       id: '01937400-0000-7000-8000-000000000001',
-      order_code: 'EC-261128-0042',
+      order_code: tl.orderFutureCode,
       customer_profile_id: '01937003-0000-7000-8000-000000000001',
       package_id: '01937101-0000-7000-8000-000000000003',
       package_price: 650000,
@@ -42,13 +33,13 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
       status: 'PAID',
       amount: 760000,
       paid_at: todayIso,
-      transaction_ref: 'PAYOS-TX-26112842',
+      transaction_ref: `PAYOS-TX-${tl.orderFutureCode.replace(/\D/g, '')}`,
     },
-    deliveries: todayOrderSchedule.map((day) => ({
+    deliveries: tl.orderFutureSchedule.map((day) => ({
       id: `01937401-0000-7000-8000-00000000000${day.day_sequence}`,
       order_id: '01937400-0000-7000-8000-000000000001',
       delivery_day_plan_id: null,
-      delivery_code: `EC-261128-0042-${day.day_sequence}`,
+      delivery_code: `${tl.orderFutureCode}-${day.day_sequence}`,
       day_sequence: day.day_sequence,
       delivery_date: day.delivery_date,
       original_delivery_date: day.delivery_date,
@@ -73,23 +64,12 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
     })),
   }
 
-  // Order 1B: Active IN_FULFILLMENT with Day 1 DELIVERED on previous business day (no open complaint -> ready to test C6 complaint!)
-  const s1Date = addBusinessDays(now, -1)
-  const s2Date = addBusinessDays(now, 0)
-  const s3Date = addBusinessDays(s2Date, 1)
-  const s4Date = addBusinessDays(s2Date, 2)
-  const s5Date = addBusinessDays(s2Date, 3)
-  const order1bPlacedAt = addBusinessDays(s1Date, -4)
-  const s1 = toIsoDate(s1Date)
-  const s2 = toIsoDate(s2Date)
-  const s3 = toIsoDate(s3Date)
-  const s4 = toIsoDate(s4Date)
-  const s5 = toIsoDate(s5Date)
-
+  // Order 1B (SLIM): Day 1 DELIVERED (bizMinus1), Day 2 IN_PRODUCTION on dayX (synced with pack-1)
+  const slimPlacedIso = tl.orderSlimPlaced.toISOString()
   const order1b: CustomerOrderDetail = {
     order: {
       id: '01937400-0000-7000-8000-000000000004',
-      order_code: 'EC-261124-0031',
+      order_code: tl.orderSlimCode,
       customer_profile_id: '01937003-0000-7000-8000-000000000001',
       package_id: '01937101-0000-7000-8000-000000000007',
       package_price: 600000,
@@ -100,8 +80,8 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
       custom_count: 0,
       allergen_confirmed_at: null,
       status: 'IN_FULFILLMENT',
-      placed_at: order1bPlacedAt.toISOString(),
-      confirmed_at: order1bPlacedAt.toISOString(),
+      placed_at: slimPlacedIso,
+      confirmed_at: slimPlacedIso,
       rescheduled_at: null,
     },
     package_code: 'SLIM',
@@ -110,18 +90,18 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
     payment: {
       status: 'PAID',
       amount: 710000,
-      paid_at: order1bPlacedAt.toISOString(),
-      transaction_ref: 'PAYOS-TX-26112431',
+      paid_at: slimPlacedIso,
+      transaction_ref: `PAYOS-TX-${tl.orderSlimCode.replace(/\D/g, '')}`,
     },
     deliveries: [
       {
         id: '01937408-0000-7000-8000-000000000001',
         order_id: '01937400-0000-7000-8000-000000000004',
         delivery_day_plan_id: '01937502-0000-7000-8000-000000000001',
-        delivery_code: 'EC-261124-0031-1',
+        delivery_code: `${tl.orderSlimCode}-1`,
         day_sequence: 1,
-        delivery_date: s1,
-        original_delivery_date: s1,
+        delivery_date: tl.bizMinus1,
+        original_delivery_date: tl.bizMinus1,
         delivery_fee: 22000,
         status: 'DELIVERED',
         shipment: {
@@ -130,12 +110,12 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
           carrier_id: '01937404-0000-7000-8000-000000000001',
           carrier_code: 'AHAMOVE',
           carrier_name: 'Ahamove',
-          tracking_code: 'AHM-2611-6401',
+          tracking_code: `AHM-${tl.yymm}-6401`,
           fee: 22000,
           is_simulated: true,
           is_active: 1,
           status: 'DELIVERED',
-          booked_at: order1bPlacedAt.toISOString(),
+          booked_at: slimPlacedIso,
         },
         review: null,
         meals: [
@@ -156,25 +136,25 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
       {
         id: '01937408-0000-7000-8000-000000000002',
         order_id: '01937400-0000-7000-8000-000000000004',
-        delivery_day_plan_id: '01937502-0000-7000-8000-000000000002',
-        delivery_code: 'EC-261124-0031-2',
+        delivery_day_plan_id: '01937800-0000-7000-8000-000000000001',
+        delivery_code: `${tl.orderSlimCode}-2`,
         day_sequence: 2,
-        delivery_date: s2,
-        original_delivery_date: s2,
+        delivery_date: tl.dayX,
+        original_delivery_date: tl.dayX,
         delivery_fee: 22000,
-        status: isWeekend(now) ? 'PACKED' : 'OUT_FOR_DELIVERY',
+        status: 'IN_PRODUCTION',
         shipment: {
           id: '01937409-0000-7000-8000-000000000002',
           order_delivery_id: '01937408-0000-7000-8000-000000000002',
-          carrier_id: '01937404-0000-7000-8000-000000000002',
-          carrier_code: 'GRAB_EXPRESS',
-          carrier_name: 'GrabExpress',
-          tracking_code: 'GRB-2611-6402',
+          carrier_id: '01937404-0000-7000-8000-000000000001',
+          carrier_code: 'AHAMOVE',
+          carrier_name: 'Ahamove',
+          tracking_code: `AHM-${tl.yymm}-8801`,
           fee: 22000,
           is_simulated: true,
           is_active: 1,
-          status: isWeekend(now) ? 'BOOKED' : 'IN_TRANSIT',
-          booked_at: order1bPlacedAt.toISOString(),
+          status: 'BOOKED',
+          booked_at: slimPlacedIso,
         },
         review: null,
         meals: [
@@ -187,18 +167,18 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
           {
             id: 'm-o4-2-d',
             meal_slot: 'DINNER',
-            dish_name: 'Đậu hũ non áp chảo nấm đông cô & bí đỏ nướng',
-            kcal: 430,
+            dish_name: 'Ức gà nướng thảo mộc & khoai lang mật',
+            kcal: 495,
           },
         ],
       },
       ...([3, 4, 5] as const).map((seq, idx) => {
-        const dateStr = [s3, s4, s5][idx]
+        const dateStr = [tl.dayXPlus1, tl.dayXPlus2, tl.dayXPlus3][idx]
         return {
           id: `01937408-0000-7000-8000-00000000000${seq}`,
           order_id: '01937400-0000-7000-8000-000000000004',
           delivery_day_plan_id: null,
-          delivery_code: `EC-261124-0031-${seq}`,
+          delivery_code: `${tl.orderSlimCode}-${seq}`,
           day_sequence: seq,
           delivery_date: dateStr,
           original_delivery_date: dateStr,
@@ -225,23 +205,12 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
     ],
   }
 
-  // Order 2: Placed > 1 week ago (past 23:59 of order date x -> schedule LOCKED, IN_FULFILLMENT, strictly Mon–Fri)
-  const d1Date = addBusinessDays(now, -2) // Delivered 2 business days ago (has seed OPEN complaint KN-2611-0007)
-  const d2Date = addBusinessDays(now, -1) // Failed 1 business day ago (carrier fault)
-  const d3Date = addBusinessDays(now, 0) // Current/next business day
-  const d4Date = addBusinessDays(d3Date, 1) // Next business day + 1
-  const d5Date = addBusinessDays(d3Date, 2) // Next business day + 2
-  const placed8DaysAgo = addBusinessDays(d1Date, -4)
-  const d1 = toIsoDate(d1Date)
-  const d2 = toIsoDate(d2Date)
-  const d3 = toIsoDate(d3Date)
-  const d4 = toIsoDate(d4Date)
-  const d5 = toIsoDate(d5Date)
-
+  // Order 2 (FULL): Day 3 PACKED on dayX (synced with pack-2 & Dispatch record 1)
+  const fullPlacedIso = tl.orderFullPlaced.toISOString()
   const order2: CustomerOrderDetail = {
     order: {
       id: '01937400-0000-7000-8000-000000000002',
-      order_code: 'EC-261120-0019',
+      order_code: tl.orderFullCode,
       customer_profile_id: '01937003-0000-7000-8000-000000000001',
       package_id: '01937101-0000-7000-8000-000000000004',
       package_price: 825000,
@@ -252,8 +221,8 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
       custom_count: 2,
       allergen_confirmed_at: null,
       status: 'IN_FULFILLMENT',
-      placed_at: placed8DaysAgo.toISOString(),
-      confirmed_at: placed8DaysAgo.toISOString(),
+      placed_at: fullPlacedIso,
+      confirmed_at: fullPlacedIso,
       rescheduled_at: null,
     },
     package_code: 'FULL',
@@ -262,18 +231,18 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
     payment: {
       status: 'PAID',
       amount: 915000,
-      paid_at: placed8DaysAgo.toISOString(),
-      transaction_ref: 'PAYOS-TX-26112019',
+      paid_at: fullPlacedIso,
+      transaction_ref: `PAYOS-TX-${tl.orderFullCode.replace(/\D/g, '')}`,
     },
     deliveries: [
       {
         id: '01937402-0000-7000-8000-000000000001',
         order_id: '01937400-0000-7000-8000-000000000002',
         delivery_day_plan_id: '01937500-0000-7000-8000-000000000001',
-        delivery_code: 'EC-261120-0019-1',
+        delivery_code: `${tl.orderFullCode}-1`,
         day_sequence: 1,
-        delivery_date: d1,
-        original_delivery_date: d1,
+        delivery_date: tl.bizMinus2,
+        original_delivery_date: tl.bizMinus2,
         delivery_fee: 18000,
         status: 'DELIVERED',
         shipment: {
@@ -282,12 +251,12 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
           carrier_id: '01937404-0000-7000-8000-000000000001',
           carrier_code: 'AHAMOVE',
           carrier_name: 'Ahamove',
-          tracking_code: 'AHM-2611-3902',
+          tracking_code: `AHM-${tl.yymm}-3902`,
           fee: 18000,
           is_simulated: true,
           is_active: 1,
           status: 'DELIVERED',
-          booked_at: placed8DaysAgo.toISOString(),
+          booked_at: fullPlacedIso,
         },
         review: null,
         meals: [
@@ -315,25 +284,25 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
         id: '01937402-0000-7000-8000-000000000002',
         order_id: '01937400-0000-7000-8000-000000000002',
         delivery_day_plan_id: '01937500-0000-7000-8000-000000000002',
-        delivery_code: 'EC-261120-0019-2',
+        delivery_code: `${tl.orderFullCode}-2`,
         day_sequence: 2,
-        delivery_date: d2,
-        original_delivery_date: d2,
+        delivery_date: tl.bizMinus1,
+        original_delivery_date: tl.bizMinus1,
         delivery_fee: 18000,
         status: 'FAILED',
-        support_note: 'Lỗi đơn vị vận chuyển — CSKH đã mở hoàn tiền 183.000 ₫ (gồm phí giao).',
+        support_note: 'Đối tác báo giao thất bại — CSKH đang xác minh nguyên nhân & hỗ trợ hoàn tiền.',
         shipment: {
           id: '01937403-0000-7000-8000-000000000002',
           order_delivery_id: '01937402-0000-7000-8000-000000000002',
           carrier_id: '01937404-0000-7000-8000-000000000001',
           carrier_code: 'AHAMOVE',
           carrier_name: 'Ahamove',
-          tracking_code: 'AHM-2611-4109',
+          tracking_code: `AHM-${tl.yymm}-4109`,
           fee: 18000,
           is_simulated: true,
           is_active: null,
           status: 'FAILED',
-          booked_at: placed8DaysAgo.toISOString(),
+          booked_at: fullPlacedIso,
         },
         review: null,
         meals: [
@@ -360,25 +329,25 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
       {
         id: '01937402-0000-7000-8000-000000000003',
         order_id: '01937400-0000-7000-8000-000000000002',
-        delivery_day_plan_id: '01937500-0000-7000-8000-000000000003',
-        delivery_code: 'EC-261120-0019-3',
+        delivery_day_plan_id: '01937800-0000-7000-8000-000000000001',
+        delivery_code: `${tl.orderFullCode}-3`,
         day_sequence: 3,
-        delivery_date: d3,
-        original_delivery_date: d3,
+        delivery_date: tl.dayX,
+        original_delivery_date: tl.dayX,
         delivery_fee: 18000,
-        status: isWeekend(now) ? 'PACKED' : 'OUT_FOR_DELIVERY',
+        status: 'PACKED',
         shipment: {
           id: '01937403-0000-7000-8000-000000000003',
           order_delivery_id: '01937402-0000-7000-8000-000000000003',
           carrier_id: '01937404-0000-7000-8000-000000000001',
           carrier_code: 'AHAMOVE',
           carrier_name: 'Ahamove',
-          tracking_code: 'AHM-2611-5624',
+          tracking_code: `AHM-${tl.yymm}-8802`,
           fee: 18000,
           is_simulated: true,
           is_active: 1,
-          status: isWeekend(now) ? 'BOOKED' : 'IN_TRANSIT',
-          booked_at: placed8DaysAgo.toISOString(),
+          status: 'ACCEPTED',
+          booked_at: fullPlacedIso,
         },
         review: null,
         meals: [
@@ -405,20 +374,20 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
       {
         id: '01937402-0000-7000-8000-000000000004',
         order_id: '01937400-0000-7000-8000-000000000002',
-        delivery_day_plan_id: '01937500-0000-7000-8000-000000000004',
-        delivery_code: 'EC-261120-0019-4',
+        delivery_day_plan_id: '01937800-0000-7000-8000-000000000002',
+        delivery_code: `${tl.orderFullCode}-4`,
         day_sequence: 4,
-        delivery_date: d4,
-        original_delivery_date: d4,
+        delivery_date: tl.dayXPlus1,
+        original_delivery_date: tl.dayXPlus1,
         delivery_fee: 18000,
         status: 'PLANNED',
         shipment: {
           id: '01937403-0000-7000-8000-000000000004',
           order_delivery_id: '01937402-0000-7000-8000-000000000004',
-          carrier_id: '01937404-0000-7000-8000-000000000002',
-          carrier_code: 'GRAB_EXPRESS',
-          carrier_name: 'GrabExpress',
-          tracking_code: 'GRB-2611-7701',
+          carrier_id: '01937404-0000-7000-8000-000000000001',
+          carrier_code: 'AHAMOVE',
+          carrier_name: 'Ahamove',
+          tracking_code: `AHM-${tl.yymm}-1001`,
           fee: 18000,
           is_simulated: true,
           is_active: 1,
@@ -436,8 +405,8 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
           {
             id: 'm-o2-4-l',
             meal_slot: 'LUNCH',
-            dish_name: 'Ức gà nướng thảo mộc & khoai lang mật',
-            kcal: 495,
+            dish_name: 'Cá hồi áp chảo sốt chanh dây & hạt diêm mạch',
+            kcal: 540,
           },
           {
             id: 'm-o2-4-d',
@@ -451,10 +420,10 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
         id: '01937402-0000-7000-8000-000000000005',
         order_id: '01937400-0000-7000-8000-000000000002',
         delivery_day_plan_id: null,
-        delivery_code: 'EC-261120-0019-5',
+        delivery_code: `${tl.orderFullCode}-5`,
         day_sequence: 5,
-        delivery_date: d5,
-        original_delivery_date: d5,
+        delivery_date: tl.dayXPlus2,
+        original_delivery_date: tl.dayXPlus2,
         delivery_fee: 18000,
         status: 'SCHEDULED',
         shipment: null,
@@ -483,14 +452,12 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
     ],
   }
 
-  // Order 3: Completed ~3 weeks ago (strictly Mon–Fri, past 5-day complaint window -> shows expired complaint button & saved review)
-  const order3StartIso = toIsoDate(addBusinessDays(now, -15))
-  const order3Schedule = buildFiveDaySchedule(order3StartIso, [])
-  const placed20DaysAgo = addBusinessDays(parseIsoDate(order3StartIso), -4)
+  // Order 3 (MEAT): Completed ~3 weeks ago
+  const meatPlacedIso = tl.orderMeatPlaced.toISOString()
   const order3: CustomerOrderDetail = {
     order: {
       id: '01937400-0000-7000-8000-000000000003',
-      order_code: 'EC-261108-0008',
+      order_code: tl.orderMeatCode,
       customer_profile_id: '01937003-0000-7000-8000-000000000001',
       package_id: '01937101-0000-7000-8000-000000000005',
       package_price: 950000,
@@ -501,8 +468,8 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
       custom_count: 0,
       allergen_confirmed_at: null,
       status: 'COMPLETED',
-      placed_at: placed20DaysAgo.toISOString(),
-      confirmed_at: placed20DaysAgo.toISOString(),
+      placed_at: meatPlacedIso,
+      confirmed_at: meatPlacedIso,
       rescheduled_at: null,
     },
     package_code: 'MEAT',
@@ -511,17 +478,17 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
     payment: {
       status: 'PAID',
       amount: 1060000,
-      paid_at: placed20DaysAgo.toISOString(),
-      transaction_ref: 'PAYOS-TX-26110808',
+      paid_at: meatPlacedIso,
+      transaction_ref: `PAYOS-TX-${tl.orderMeatCode.replace(/\D/g, '')}`,
     },
-    deliveries: order3Schedule.map((day) => {
+    deliveries: tl.orderMeatSchedule.map((day) => {
       const seq = day.day_sequence
       const delDate = day.delivery_date
       return {
         id: `01937405-0000-7000-8000-00000000000${seq}`,
         order_id: '01937400-0000-7000-8000-000000000003',
         delivery_day_plan_id: `01937501-0000-7000-8000-00000000000${seq}`,
-        delivery_code: `EC-261108-0008-${seq}`,
+        delivery_code: `${tl.orderMeatCode}-${seq}`,
         day_sequence: seq,
         delivery_date: delDate,
         original_delivery_date: delDate,
@@ -533,12 +500,12 @@ export function buildSeedCustomerOrders(): CustomerOrderDetail[] {
           carrier_id: '01937404-0000-7000-8000-000000000001',
           carrier_code: 'AHAMOVE',
           carrier_name: 'Ahamove',
-          tracking_code: `AHM-2611-080${seq}`,
+          tracking_code: `AHM-${tl.yymm}-080${seq}`,
           fee: 22000,
           is_simulated: true,
           is_active: 1,
           status: 'DELIVERED',
-          booked_at: placed20DaysAgo.toISOString(),
+          booked_at: meatPlacedIso,
         },
         review:
           seq === 1

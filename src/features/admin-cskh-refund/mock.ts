@@ -1,34 +1,21 @@
-import {
-  addBusinessDays,
-  addDays,
-  buildFiveDaySchedule,
-  getMinSelectableDeliveryDate,
-  toIsoDate,
-} from '../meal-catalog/schedule'
+import { getMockTimeline } from '../../shared/admin/mockDates'
+import { addDays } from '../meal-catalog/schedule'
 import type { AdminOrderRecord, AdminRefundRecord, AdminSupportCaseRecord } from './types'
 
 export function buildSeedAdminOrders(): AdminOrderRecord[] {
-  const now = new Date()
+  const tl = getMockTimeline()
+  const now = tl.now
   const todayIso = now.toISOString()
-  const minStart = toIsoDate(getMinSelectableDeliveryDate(now))
-  const schedule = buildFiveDaySchedule(minStart, [])
-
-  const placed8DaysAgo = addDays(now, -8).toISOString()
-  const placed18DaysAgo = addDays(now, -18).toISOString()
-
-  const bizDayMinus2 = toIsoDate(addBusinessDays(now, -2))
-  const bizDayMinus1 = toIsoDate(addBusinessDays(now, -1))
-  const bizDay0 = toIsoDate(addBusinessDays(now, 0))
-  const bizDayPlus1 = toIsoDate(addBusinessDays(now, 1))
-  const bizDayPlus2 = toIsoDate(addBusinessDays(now, 2))
-
-  const completedBase = addBusinessDays(now, -10)
+  const slimPlacedIso = tl.orderSlimPlaced.toISOString()
+  const fullPlacedIso = tl.orderFullPlaced.toISOString()
+  const meatPlacedIso = tl.orderMeatPlaced.toISOString()
 
   return [
     {
+      // Order 1: Placed TODAY, delivers starting D+3 (future cancellable & reschedulable order)
       order: {
         id: '01937400-0000-7000-8000-000000000001',
-        order_code: 'EC-261128-0042',
+        order_code: tl.orderFutureCode,
         customer_profile_id: '01937003-0000-7000-8000-000000000001',
         package_id: '01937101-0000-7000-8000-000000000003',
         package_price: 650000,
@@ -48,11 +35,11 @@ export function buildSeedAdminOrders(): AdminOrderRecord[] {
       payment_id: '01937303-0000-7000-8000-000000000001',
       payment_amount: 760000,
       payment_status: 'PAID',
-      deliveries: schedule.map((d) => ({
+      deliveries: tl.orderFutureSchedule.map((d) => ({
         id: `01937401-0000-7000-8000-00000000000${d.day_sequence}`,
         order_id: '01937400-0000-7000-8000-000000000001',
         delivery_day_plan_id: null,
-        delivery_code: `EC-261128-0042-${d.day_sequence}`,
+        delivery_code: `${tl.orderFutureCode}-${d.day_sequence}`,
         day_sequence: d.day_sequence,
         delivery_date: d.delivery_date,
         original_delivery_date: d.delivery_date,
@@ -64,9 +51,10 @@ export function buildSeedAdminOrders(): AdminOrderRecord[] {
       cancel_block_reason: null,
     },
     {
+      // Order 1B (SLIM): Day 2 = dayX (IN_PRODUCTION, synced with pack-1 in Production)
       order: {
         id: '01937400-0000-7000-8000-000000000004',
-        order_code: 'EC-261124-0031',
+        order_code: tl.orderSlimCode,
         customer_profile_id: '01937003-0000-7000-8000-000000000001',
         package_id: '01937101-0000-7000-8000-000000000007',
         package_price: 600000,
@@ -77,8 +65,8 @@ export function buildSeedAdminOrders(): AdminOrderRecord[] {
         custom_count: 0,
         allergen_confirmed_at: null,
         status: 'IN_FULFILLMENT',
-        placed_at: placed8DaysAgo,
-        confirmed_at: placed8DaysAgo,
+        placed_at: slimPlacedIso,
+        confirmed_at: slimPlacedIso,
         rescheduled_at: null,
       },
       package_code: 'SLIM',
@@ -91,32 +79,32 @@ export function buildSeedAdminOrders(): AdminOrderRecord[] {
           id: '01937408-0000-7000-8000-000000000001',
           order_id: '01937400-0000-7000-8000-000000000004',
           delivery_day_plan_id: '01937502-0000-7000-8000-000000000001',
-          delivery_code: 'EC-261124-0031-1',
+          delivery_code: `${tl.orderSlimCode}-1`,
           day_sequence: 1,
-          delivery_date: bizDayMinus1,
-          original_delivery_date: bizDayMinus1,
+          delivery_date: tl.bizMinus1,
+          original_delivery_date: tl.bizMinus1,
           delivery_fee: 22000,
           status: 'DELIVERED',
         },
         {
           id: '01937408-0000-7000-8000-000000000002',
           order_id: '01937400-0000-7000-8000-000000000004',
-          delivery_day_plan_id: '01937502-0000-7000-8000-000000000002',
-          delivery_code: 'EC-261124-0031-2',
+          delivery_day_plan_id: '01937800-0000-7000-8000-000000000001',
+          delivery_code: `${tl.orderSlimCode}-2`,
           day_sequence: 2,
-          delivery_date: bizDay0,
-          original_delivery_date: bizDay0,
+          delivery_date: tl.dayX,
+          original_delivery_date: tl.dayX,
           delivery_fee: 22000,
-          status: 'OUT_FOR_DELIVERY',
+          status: 'IN_PRODUCTION',
         },
         {
           id: '01937408-0000-7000-8000-000000000003',
           order_id: '01937400-0000-7000-8000-000000000004',
           delivery_day_plan_id: null,
-          delivery_code: 'EC-261124-0031-3',
+          delivery_code: `${tl.orderSlimCode}-3`,
           day_sequence: 3,
-          delivery_date: bizDayPlus1,
-          original_delivery_date: bizDayPlus1,
+          delivery_date: tl.dayXPlus1,
+          original_delivery_date: tl.dayXPlus1,
           delivery_fee: 22000,
           status: 'PLANNED',
         },
@@ -124,10 +112,10 @@ export function buildSeedAdminOrders(): AdminOrderRecord[] {
           id: '01937408-0000-7000-8000-000000000004',
           order_id: '01937400-0000-7000-8000-000000000004',
           delivery_day_plan_id: null,
-          delivery_code: 'EC-261124-0031-4',
+          delivery_code: `${tl.orderSlimCode}-4`,
           day_sequence: 4,
-          delivery_date: bizDayPlus2,
-          original_delivery_date: bizDayPlus2,
+          delivery_date: tl.dayXPlus2,
+          original_delivery_date: tl.dayXPlus2,
           delivery_fee: 22000,
           status: 'SCHEDULED',
         },
@@ -135,22 +123,24 @@ export function buildSeedAdminOrders(): AdminOrderRecord[] {
           id: '01937408-0000-7000-8000-000000000005',
           order_id: '01937400-0000-7000-8000-000000000004',
           delivery_day_plan_id: null,
-          delivery_code: 'EC-261124-0031-5',
+          delivery_code: `${tl.orderSlimCode}-5`,
           day_sequence: 5,
-          delivery_date: toIsoDate(addBusinessDays(now, 3)),
-          original_delivery_date: toIsoDate(addBusinessDays(now, 3)),
+          delivery_date: tl.dayXPlus3,
+          original_delivery_date: tl.dayXPlus3,
           delivery_fee: 22000,
           status: 'SCHEDULED',
         },
       ],
       is_schedule_locked: true,
       can_cancel_order: false,
-      cancel_block_reason: 'Đơn đang được thực hiện và đã qua mốc chốt 23:59 ngày X−3 của lần giao đầu tiên.',
+      cancel_block_reason:
+        'Đơn đang được thực hiện và đã qua mốc chốt 23:59 ngày X−3 của lần giao đầu tiên.',
     },
     {
+      // Order 2 (FULL): Day 3 = dayX (PACKED, synced with pack-2 & Dispatch record 1)
       order: {
         id: '01937400-0000-7000-8000-000000000002',
-        order_code: 'EC-261120-0019',
+        order_code: tl.orderFullCode,
         customer_profile_id: '01937003-0000-7000-8000-000000000001',
         package_id: '01937101-0000-7000-8000-000000000004',
         package_price: 825000,
@@ -161,8 +151,8 @@ export function buildSeedAdminOrders(): AdminOrderRecord[] {
         custom_count: 2,
         allergen_confirmed_at: null,
         status: 'IN_FULFILLMENT',
-        placed_at: placed8DaysAgo,
-        confirmed_at: placed8DaysAgo,
+        placed_at: fullPlacedIso,
+        confirmed_at: fullPlacedIso,
         rescheduled_at: null,
       },
       package_code: 'FULL',
@@ -175,10 +165,10 @@ export function buildSeedAdminOrders(): AdminOrderRecord[] {
           id: '01937402-0000-7000-8000-000000000001',
           order_id: '01937400-0000-7000-8000-000000000002',
           delivery_day_plan_id: 'plan-1',
-          delivery_code: 'EC-261120-0019-1',
+          delivery_code: `${tl.orderFullCode}-1`,
           day_sequence: 1,
-          delivery_date: bizDayMinus2,
-          original_delivery_date: bizDayMinus2,
+          delivery_date: tl.bizMinus2,
+          original_delivery_date: tl.bizMinus2,
           delivery_fee: 18000,
           status: 'DELIVERED',
         },
@@ -186,10 +176,10 @@ export function buildSeedAdminOrders(): AdminOrderRecord[] {
           id: '01937402-0000-7000-8000-000000000002',
           order_id: '01937400-0000-7000-8000-000000000002',
           delivery_day_plan_id: 'plan-2',
-          delivery_code: 'EC-261120-0019-2',
+          delivery_code: `${tl.orderFullCode}-2`,
           day_sequence: 2,
-          delivery_date: bizDayMinus1,
-          original_delivery_date: bizDayMinus1,
+          delivery_date: tl.bizMinus1,
+          original_delivery_date: tl.bizMinus1,
           delivery_fee: 18000,
           status: 'FAILED',
         },
@@ -197,21 +187,21 @@ export function buildSeedAdminOrders(): AdminOrderRecord[] {
           id: '01937402-0000-7000-8000-000000000003',
           order_id: '01937400-0000-7000-8000-000000000002',
           delivery_day_plan_id: '01937800-0000-7000-8000-000000000001',
-          delivery_code: 'EC-261120-0019-3',
+          delivery_code: `${tl.orderFullCode}-3`,
           day_sequence: 3,
-          delivery_date: bizDay0,
-          original_delivery_date: bizDay0,
+          delivery_date: tl.dayX,
+          original_delivery_date: tl.dayX,
           delivery_fee: 18000,
           status: 'PACKED',
         },
         {
           id: '01937402-0000-7000-8000-000000000004',
           order_id: '01937400-0000-7000-8000-000000000002',
-          delivery_day_plan_id: 'plan-4',
-          delivery_code: 'EC-261120-0019-4',
+          delivery_day_plan_id: '01937800-0000-7000-8000-000000000002',
+          delivery_code: `${tl.orderFullCode}-4`,
           day_sequence: 4,
-          delivery_date: bizDayPlus1,
-          original_delivery_date: bizDayPlus1,
+          delivery_date: tl.dayXPlus1,
+          original_delivery_date: tl.dayXPlus1,
           delivery_fee: 18000,
           status: 'PLANNED',
         },
@@ -219,22 +209,24 @@ export function buildSeedAdminOrders(): AdminOrderRecord[] {
           id: '01937402-0000-7000-8000-000000000005',
           order_id: '01937400-0000-7000-8000-000000000002',
           delivery_day_plan_id: null,
-          delivery_code: 'EC-261120-0019-5',
+          delivery_code: `${tl.orderFullCode}-5`,
           day_sequence: 5,
-          delivery_date: bizDayPlus2,
-          original_delivery_date: bizDayPlus2,
+          delivery_date: tl.dayXPlus2,
+          original_delivery_date: tl.dayXPlus2,
           delivery_fee: 18000,
           status: 'SCHEDULED',
         },
       ],
       is_schedule_locked: true,
       can_cancel_order: false,
-      cancel_block_reason: 'Đơn đang được thực hiện và đã qua mốc chốt 23:59 ngày X−3 của lần giao đầu tiên.',
+      cancel_block_reason:
+        'Đơn đang được thực hiện và đã qua mốc chốt 23:59 ngày X−3 của lần giao đầu tiên.',
     },
     {
+      // Order 3 (MEAT): COMPLETED (950.000 ₫ / 10 suất = 95.000 ₫/suất)
       order: {
         id: '01937400-0000-7000-8000-000000000003',
-        order_code: 'EC-261108-0008',
+        order_code: tl.orderMeatCode,
         customer_profile_id: '01937003-0000-7000-8000-000000000001',
         package_id: '01937101-0000-7000-8000-000000000005',
         package_price: 950000,
@@ -245,8 +237,8 @@ export function buildSeedAdminOrders(): AdminOrderRecord[] {
         custom_count: 0,
         allergen_confirmed_at: null,
         status: 'COMPLETED',
-        placed_at: placed18DaysAgo,
-        confirmed_at: placed18DaysAgo,
+        placed_at: meatPlacedIso,
+        confirmed_at: meatPlacedIso,
         rescheduled_at: null,
       },
       package_code: 'MEAT',
@@ -254,20 +246,17 @@ export function buildSeedAdminOrders(): AdminOrderRecord[] {
       payment_id: '01937303-0000-7000-8000-000000000003',
       payment_amount: 1060000,
       payment_status: 'PAID',
-      deliveries: ([1, 2, 3, 4, 5] as const).map((seq, idx) => {
-        const d = toIsoDate(addBusinessDays(completedBase, idx))
-        return {
-          id: `01937405-0000-7000-8000-00000000000${seq}`,
-          order_id: '01937400-0000-7000-8000-000000000003',
-          delivery_day_plan_id: `plan-c-${seq}`,
-          delivery_code: `EC-261108-0008-${seq}`,
-          day_sequence: seq,
-          delivery_date: d,
-          original_delivery_date: d,
-          delivery_fee: 22000,
-          status: 'DELIVERED',
-        }
-      }),
+      deliveries: tl.orderMeatSchedule.map((day) => ({
+        id: `01937405-0000-7000-8000-00000000000${day.day_sequence}`,
+        order_id: '01937400-0000-7000-8000-000000000003',
+        delivery_day_plan_id: `plan-c-${day.day_sequence}`,
+        delivery_code: `${tl.orderMeatCode}-${day.day_sequence}`,
+        day_sequence: day.day_sequence,
+        delivery_date: day.delivery_date,
+        original_delivery_date: day.delivery_date,
+        delivery_fee: 22000,
+        status: 'DELIVERED',
+      })),
       is_schedule_locked: true,
       can_cancel_order: false,
       cancel_block_reason: 'Đơn hàng đã hoàn tất giao toàn bộ 5 lần.',
@@ -276,15 +265,16 @@ export function buildSeedAdminOrders(): AdminOrderRecord[] {
 }
 
 export function buildSeedAdminSupportCases(): AdminSupportCaseRecord[] {
-  const now = new Date()
+  const tl = getMockTimeline()
+  const now = tl.now
   return [
     {
       id: '01937600-0000-7000-8000-000000000002',
-      case_code: 'KN-2611-0007',
+      case_code: `KN-${tl.yymm}-0007`,
       order_id: '01937400-0000-7000-8000-000000000002',
-      order_code: 'EC-261120-0019',
+      order_code: tl.orderFullCode,
       order_delivery_id: '01937402-0000-7000-8000-000000000001',
-      delivery_code: 'EC-261120-0019-1',
+      delivery_code: `${tl.orderFullCode}-1`,
       customer_name: 'Nguyễn Minh Anh',
       customer_phone: '0901234561',
       payment_id: '01937303-0000-7000-8000-000000000002',
@@ -318,11 +308,11 @@ export function buildSeedAdminSupportCases(): AdminSupportCaseRecord[] {
     },
     {
       id: '01937600-0000-7000-8000-000000000008',
-      case_code: 'KN-2611-0008',
+      case_code: `KN-${tl.yymm}-0008`,
       order_id: '01937400-0000-7000-8000-000000000004',
-      order_code: 'EC-261124-0031',
+      order_code: tl.orderSlimCode,
       order_delivery_id: '01937408-0000-7000-8000-000000000001',
-      delivery_code: 'EC-261124-0031-1',
+      delivery_code: `${tl.orderSlimCode}-1`,
       customer_name: 'Nguyễn Minh Anh',
       customer_phone: '0901234561',
       payment_id: '01937303-0000-7000-8000-000000000004',
@@ -356,11 +346,11 @@ export function buildSeedAdminSupportCases(): AdminSupportCaseRecord[] {
     },
     {
       id: '01937600-0000-7000-8000-000000000009',
-      case_code: 'GT-2611-0005',
+      case_code: `GT-${tl.yymm}-0005`,
       order_id: '01937400-0000-7000-8000-000000000002',
-      order_code: 'EC-261120-0019',
+      order_code: tl.orderFullCode,
       order_delivery_id: '01937402-0000-7000-8000-000000000002',
-      delivery_code: 'EC-261120-0019-2',
+      delivery_code: `${tl.orderFullCode}-2`,
       customer_name: 'Nguyễn Minh Anh',
       customer_phone: '0901234561',
       payment_id: '01937303-0000-7000-8000-000000000002',
@@ -369,7 +359,8 @@ export function buildSeedAdminSupportCases(): AdminSupportCaseRecord[] {
       case_type: 'DELIVERY_FAILED',
       reason_code: null,
       status: 'OPEN',
-      description: 'Đối tác Ahamove báo giao thất bại lúc 07:42. Cần CSKH liên hệ khách xác định nguyên nhân.',
+      description:
+        'Đối tác Ahamove báo giao thất bại lúc 07:42. Cần CSKH liên hệ khách xác định nguyên nhân.',
       image_url: null,
       refund_bank_bin: '970436',
       refund_account_no: '0071000456789',
@@ -385,7 +376,8 @@ export function buildSeedAdminSupportCases(): AdminSupportCaseRecord[] {
           support_case_id: '01937600-0000-7000-8000-000000000009',
           order_item_id: 'm-o2-2-all',
           quantity: 3,
-          item_name: 'Toàn bộ 3 suất ngày 2 + phí giao 18.000 ₫ (nếu lỗi bếp hoặc đối tác vận chuyển)',
+          item_name:
+            'Toàn bộ 3 suất ngày 2 + phí giao 18.000 ₫ (nếu lỗi bếp hoặc đối tác vận chuyển)',
           item_type: 'DISH',
           unit_price: 55000,
         },
@@ -394,11 +386,11 @@ export function buildSeedAdminSupportCases(): AdminSupportCaseRecord[] {
     },
     {
       id: '01937600-0000-7000-8000-000000000001',
-      case_code: 'SH-2611-0004',
+      case_code: `SH-${tl.yymm}-0004`,
       order_id: '01937400-0000-7000-8000-000000000002',
-      order_code: 'EC-261120-0019',
+      order_code: tl.orderFullCode,
       order_delivery_id: '01937402-0000-7000-8000-000000000003',
-      delivery_code: 'EC-261120-0019-3',
+      delivery_code: `${tl.orderFullCode}-3`,
       customer_name: 'Nguyễn Minh Anh',
       customer_phone: '0901234561',
       payment_id: '01937303-0000-7000-8000-000000000002',
@@ -407,7 +399,8 @@ export function buildSeedAdminSupportCases(): AdminSupportCaseRecord[] {
       case_type: 'SHORTAGE',
       reason_code: null,
       status: 'OPEN',
-      description: 'Bàn đóng gói báo thiếu 1 hộp Bò thăn áp chảo tiêu đen. Đã gửi email mời khách nhập tài khoản nhận hoàn.',
+      description:
+        'Bàn đóng gói báo thiếu 1 hộp Bò thăn áp chảo tiêu đen. Đã gửi email mời khách nhập tài khoản nhận hoàn.',
       image_url: null,
       refund_bank_bin: null,
       refund_account_no: null,
@@ -432,9 +425,9 @@ export function buildSeedAdminSupportCases(): AdminSupportCaseRecord[] {
     },
     {
       id: '01937600-0000-7000-8000-000000000010',
-      case_code: 'HD-2611-0001',
+      case_code: `HD-${tl.yymm}-0001`,
       order_id: '01937400-0000-7000-8000-000000000099',
-      order_code: 'EC-261125-0011',
+      order_code: tl.orderCancelledSeedCode,
       order_delivery_id: null,
       delivery_code: null,
       customer_name: 'Lê Hoàng Nam',
@@ -445,7 +438,8 @@ export function buildSeedAdminSupportCases(): AdminSupportCaseRecord[] {
       case_type: 'CANCEL_ADJUST',
       reason_code: 'CANCEL_ORDER',
       status: 'RESOLVED',
-      description: 'Khách yêu cầu hủy cả đơn trước 23:59 ngày X−3 của lần giao đầu tiên. Đã hoàn 100%.',
+      description:
+        'Khách yêu cầu hủy cả đơn trước 23:59 ngày X−3 của lần giao đầu tiên. Đã hoàn 100%.',
       image_url: null,
       refund_bank_bin: '970407',
       refund_account_no: '1903667788990',
@@ -462,13 +456,19 @@ export function buildSeedAdminSupportCases(): AdminSupportCaseRecord[] {
 }
 
 export function buildSeedAdminRefunds(): AdminRefundRecord[] {
-  const now = new Date()
+  const tl = getMockTimeline()
+  const now = tl.now
+  const rfDay0 = tl.dayX.replace(/-/g, '').slice(2)
+  const rfDayMinus1 = tl.dayXMinus1.replace(/-/g, '').slice(2)
+  const rfDayMinus3 = tl.dayXMinus3.replace(/-/g, '').slice(2)
+  const rfDayMinus5 = tl.dayXMinus5.replace(/-/g, '').slice(2)
+
   return [
     {
       id: '01937700-0000-7000-8000-000000000001',
       support_case_id: '01937600-0000-7000-8000-000000000002',
       payment_id: '01937303-0000-7000-8000-000000000002',
-      refund_code: 'RF-261128-0001',
+      refund_code: `RF-${rfDay0}-0001`,
       amount: 55000,
       bank_bin: '970436',
       account_no: '0071000456789',
@@ -480,9 +480,9 @@ export function buildSeedAdminRefunds(): AdminRefundRecord[] {
       created_at: new Date(now.getTime() - 2 * 3600 * 1000).toISOString(),
       approved_at: null,
       refunded_at: null,
-      case_code: 'KN-2611-0007',
+      case_code: `KN-${tl.yymm}-0007`,
       case_type: 'COMPLAINT',
-      order_code: 'EC-261120-0019',
+      order_code: tl.orderFullCode,
       customer_name: 'Nguyễn Minh Anh',
       payment_amount: 915000,
       already_refunded_amount: 0,
@@ -492,7 +492,7 @@ export function buildSeedAdminRefunds(): AdminRefundRecord[] {
       id: '01937700-0000-7000-8000-000000000003',
       support_case_id: '01937600-0000-7000-8000-000000000006',
       payment_id: '01937303-0000-7000-8000-000000000002',
-      refund_code: 'RF-261127-0003',
+      refund_code: `RF-${rfDayMinus1}-0003`,
       amount: 55000,
       bank_bin: '970436',
       account_no: '0071000456789',
@@ -500,13 +500,13 @@ export function buildSeedAdminRefunds(): AdminRefundRecord[] {
       payos_payout_id: 'POUT-SIM-98123',
       status: 'PROCESSING',
       failure_reason: null,
-      approved_by_user_id: '01937001-0000-7000-8000-000000000003',
+      approved_by_user_id: '01937001-0000-7000-8000-000000000002',
       created_at: addDays(now, -1).toISOString(),
       approved_at: addDays(now, -1).toISOString(),
       refunded_at: null,
-      case_code: 'KN-2611-0006',
+      case_code: `KN-${tl.yymm}-0006`,
       case_type: 'COMPLAINT',
-      order_code: 'EC-261120-0019',
+      order_code: tl.orderFullCode,
       customer_name: 'Nguyễn Minh Anh',
       payment_amount: 915000,
       already_refunded_amount: 0,
@@ -516,21 +516,22 @@ export function buildSeedAdminRefunds(): AdminRefundRecord[] {
       id: '01937700-0000-7000-8000-000000000005',
       support_case_id: '01937600-0000-7000-8000-000000000009',
       payment_id: '01937303-0000-7000-8000-000000000002',
-      refund_code: 'RF-261127-0004',
+      refund_code: `RF-${rfDayMinus1}-0004`,
       amount: 183000,
       bank_bin: '970436',
       account_no: '0071000999999',
       account_name: 'NGUYEN MINH ANH',
       payos_payout_id: 'POUT-SIM-98140',
       status: 'FAILED',
-      failure_reason: 'Tên chủ tài khoản thụ hưởng không khớp — đã gửi thông báo mời khách kiểm tra lại.',
-      approved_by_user_id: '01937001-0000-7000-8000-000000000003',
+      failure_reason:
+        'Tên chủ tài khoản thụ hưởng không khớp — đã gửi thông báo mời khách kiểm tra lại.',
+      approved_by_user_id: '01937001-0000-7000-8000-000000000002',
       created_at: addDays(now, -1).toISOString(),
       approved_at: addDays(now, -1).toISOString(),
       refunded_at: null,
-      case_code: 'GT-2611-0005',
+      case_code: `GT-${tl.yymm}-0005`,
       case_type: 'DELIVERY_FAILED',
-      order_code: 'EC-261120-0019',
+      order_code: tl.orderFullCode,
       customer_name: 'Nguyễn Minh Anh',
       payment_amount: 915000,
       already_refunded_amount: 0,
@@ -540,7 +541,7 @@ export function buildSeedAdminRefunds(): AdminRefundRecord[] {
       id: '01937700-0000-7000-8000-000000000004',
       support_case_id: '01937600-0000-7000-8000-000000000010',
       payment_id: '01937303-0000-7000-8000-000000000099',
-      refund_code: 'RF-261125-0001',
+      refund_code: `RF-${rfDayMinus3}-0001`,
       amount: 750000,
       bank_bin: '970407',
       account_no: '1903667788990',
@@ -548,24 +549,25 @@ export function buildSeedAdminRefunds(): AdminRefundRecord[] {
       payos_payout_id: 'POUT-SIM-97501',
       status: 'SUCCEEDED',
       failure_reason: null,
-      approved_by_user_id: '01937001-0000-7000-8000-000000000003',
+      approved_by_user_id: '01937001-0000-7000-8000-000000000002',
       created_at: addDays(now, -3).toISOString(),
       approved_at: addDays(now, -3).toISOString(),
       refunded_at: addDays(now, -2).toISOString(),
-      case_code: 'HD-2611-0001',
+      case_code: `HD-${tl.yymm}-0001`,
       case_type: 'CANCEL_ADJUST',
-      order_code: 'EC-261125-0011',
+      order_code: tl.orderCancelledSeedCode,
       customer_name: 'Lê Hoàng Nam',
       payment_amount: 750000,
       already_refunded_amount: 0,
       is_simulated: true,
     },
     {
+      // MEAT package = 950.000 ₫ / 10 meals = 95.000 ₫ per meal
       id: '01937700-0000-7000-8000-000000000006',
       support_case_id: '01937600-0000-7000-8000-000000000012',
       payment_id: '01937303-0000-7000-8000-000000000003',
-      refund_code: 'RF-261122-0002',
-      amount: 55000,
+      refund_code: `RF-${rfDayMinus5}-0002`,
+      amount: 95000,
       bank_bin: '970436',
       account_no: '0071000456789',
       account_name: 'NGUYEN MINH ANH',
@@ -576,9 +578,9 @@ export function buildSeedAdminRefunds(): AdminRefundRecord[] {
       created_at: addDays(now, -6).toISOString(),
       approved_at: null,
       refunded_at: null,
-      case_code: 'KN-2611-0002',
+      case_code: `KN-${tl.yymm}-0002`,
       case_type: 'COMPLAINT',
-      order_code: 'EC-261108-0008',
+      order_code: tl.orderMeatCode,
       customer_name: 'Nguyễn Minh Anh',
       payment_amount: 1060000,
       already_refunded_amount: 0,

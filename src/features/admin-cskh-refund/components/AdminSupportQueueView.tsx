@@ -5,6 +5,7 @@ import {
   Empty,
   Image,
   Input,
+  Modal,
   Radio,
   Select,
   Skeleton,
@@ -76,8 +77,10 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
   const [statusFilter, setStatusFilter] = useState<'ALL' | SupportCaseStatus>('ALL')
   const [typeFilter, setTypeFilter] = useState<'ALL' | SupportCaseType>('ALL')
   const [selectedCaseId, setSelectedCaseId] = useState<string>('')
-  const [failedReason, setFailedReason] = useState<DeliveryFailedReasonCode>('CARRIER_FAULT')
+  const [failedReason, setFailedReason] = useState<DeliveryFailedReasonCode | null>(null)
   const [resolutionNote, setResolutionNote] = useState('')
+  const [rejectModalOpen, setRejectModalOpen] = useState(false)
+  const [rejectReason, setRejectReason] = useState('')
   const [caseBankBin, setCaseBankBin] = useState<string>('970436')
   const [caseAccountNo, setCaseAccountNo] = useState<string>('')
   const [caseAccountName, setCaseAccountName] = useState<string>('')
@@ -119,8 +122,26 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
       setCaseBankBin(activeCase.refund_bank_bin ?? '970436')
       setCaseAccountNo(activeCase.refund_account_no ?? '')
       setCaseAccountName(activeCase.refund_account_name ?? '')
+      if (
+        activeCase.case_type === 'DELIVERY_FAILED' &&
+        (activeCase.reason_code === 'CARRIER_FAULT' ||
+          activeCase.reason_code === 'KITCHEN_FAULT' ||
+          activeCase.reason_code === 'CUSTOMER_ABSENT')
+      ) {
+        setFailedReason(activeCase.reason_code)
+      } else {
+        setFailedReason(null)
+      }
+      setResolutionNote('')
     }
-  }, [activeCase?.id, activeCase?.refund_bank_bin, activeCase?.refund_account_no, activeCase?.refund_account_name])
+  }, [
+    activeCase?.id,
+    activeCase?.case_type,
+    activeCase?.reason_code,
+    activeCase?.refund_bank_bin,
+    activeCase?.refund_account_no,
+    activeCase?.refund_account_name,
+  ])
 
   const filteredConsultations = useMemo(() => {
     const q = searchKeyword.trim().toLowerCase()
@@ -173,15 +194,25 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
 
   const handleResolveCase = async (
     decision: 'ACCEPT_REFUND' | 'RESOLVE_NO_REFUND' | 'REJECT_COMPLAINT',
+    overrideNote?: string,
   ) => {
     if (!activeCase) return
+    if (activeCase.case_type === 'DELIVERY_FAILED' && !failedReason) {
+      message.warning('Vui lòng xác minh và chọn nguyên nhân giao thất bại trước khi xử lý.')
+      return
+    }
+    const effectiveNote = (overrideNote ?? resolutionNote).trim()
+    if (decision === 'REJECT_COMPLAINT' && effectiveNote.length < 5) {
+      message.warning('Vui lòng nhập lý do từ chối khiếu nại tối thiểu 5 ký tự để gửi cho khách hàng.')
+      return
+    }
     try {
       await resolveCaseMutation.mutateAsync({
         support_case_id: activeCase.id,
         decision,
         delivery_failed_reason:
-          activeCase.case_type === 'DELIVERY_FAILED' ? failedReason : undefined,
-        note: resolutionNote.trim() || undefined,
+          activeCase.case_type === 'DELIVERY_FAILED' ? (failedReason ?? undefined) : undefined,
+        note: effectiveNote || undefined,
         refund_bank_bin:
           decision === 'ACCEPT_REFUND' ? caseBankBin || activeCase.refund_bank_bin || undefined : undefined,
         refund_account_no:
@@ -194,16 +225,25 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
             : undefined,
       })
       if (decision === 'ACCEPT_REFUND') {
-        message.success(`Đã chấp nhận ${activeCase.case_code} và tạo lệnh hoàn tiền chờ duyệt.`)
+        message.success(
+          `Đã chấp nhận ${activeCase.case_code} và tạo lệnh hoàn tiền chờ Quản trị viên duyệt.`,
+        )
       } else if (decision === 'RESOLVE_NO_REFUND') {
         message.success(`Đã đóng hồ sơ ${activeCase.case_code} (không phát sinh hoàn tiền).`)
       } else {
-        message.info(`Đã từ chối khiếu nại ${activeCase.case_code}.`)
+        message.info(`Đã từ chối khiếu nại ${activeCase.case_code} và gửi lý do tới khách hàng.`)
+        setRejectModalOpen(false)
+        setRejectReason('')
       }
       setResolutionNote('')
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không thể xử lý yêu cầu hỗ trợ')
     }
+  }
+
+  const openRejectComplaintModal = () => {
+    setRejectReason(resolutionNote.trim())
+    setRejectModalOpen(true)
   }
 
   const handleSendConsultationReply = async () => {
@@ -540,10 +580,11 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
                             {activeCase.case_type === 'DELIVERY_FAILED' && (
                               <div>
                                 <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>
-                                  Xác định nguyên nhân giao thất bại
+                                  Xác định nguyên nhân giao thất bại (bắt buộc) *
                                 </div>
                                 <Radio.Group
-                                  value={failedReason}
+                                  value={failedReason ?? undefined}
+                                  disabled={!canHandleSupport}
                                   onChange={(e) => setFailedReason(e.target.value)}
                                   style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
                                 >
@@ -557,6 +598,15 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
                                     Khách không nghe máy / vắng mặt — Đóng hồ sơ không hoàn tiền
                                   </Radio>
                                 </Radio.Group>
+                                {!failedReason && (
+                                  <div
+                                    className="ec-meta-text"
+                                    style={{ marginTop: 6, color: 'var(--ec-warning)', fontWeight: 600 }}
+                                  >
+                                    Chưa chọn nguyên nhân — vui lòng liên hệ xác minh rồi chọn 1
+                                    trong 3 phương án trên để mở nút xử lý.
+                                  </div>
+                                )}
                               </div>
                             )}
 
@@ -651,13 +701,15 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
                                   title={
                                     !canHandleSupport
                                       ? 'Chỉ nhân viên CSKH được phép xử lý hồ sơ hỗ trợ'
-                                      : !(
-                                            caseAccountNo.trim() &&
-                                            caseAccountName.trim() &&
-                                            caseBankBin
-                                          )
-                                        ? 'Cần nhập đầy đủ tài khoản nhận hoàn trước khi tạo lệnh chi hoàn'
-                                        : undefined
+                                      : activeCase.case_type === 'DELIVERY_FAILED' && !failedReason
+                                        ? 'Vui lòng chọn nguyên nhân giao thất bại trước khi tạo lệnh hoàn tiền'
+                                        : !(
+                                              caseAccountNo.trim() &&
+                                              caseAccountName.trim() &&
+                                              caseBankBin
+                                            )
+                                          ? 'Cần nhập đầy đủ tài khoản nhận hoàn trước khi tạo lệnh chi hoàn'
+                                          : undefined
                                   }
                                 >
                                   <span>
@@ -665,6 +717,8 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
                                       type="primary"
                                       disabled={
                                         !canHandleSupport ||
+                                        (activeCase.case_type === 'DELIVERY_FAILED' &&
+                                          !failedReason) ||
                                         !(
                                           caseBankBin &&
                                           caseAccountNo.trim() &&
@@ -694,7 +748,7 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
                                       danger
                                       disabled={!canHandleSupport}
                                       loading={resolveCaseMutation.isPending}
-                                      onClick={() => void handleResolveCase('REJECT_COMPLAINT')}
+                                      onClick={openRejectComplaintModal}
                                     >
                                       Từ chối khiếu nại
                                     </Button>
@@ -717,20 +771,30 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
                                 fontWeight: 600,
                               }}
                             >
-                              Đã có lệnh hoàn tiền đang hoạt động cho hồ sơ này — vui lòng duyệt
-                              chi tại màn hình Duyệt hoàn tiền (không tạo lệnh trùng).
+                              Đã có lệnh hoàn tiền đang hoạt động cho hồ sơ này — Quản trị viên sẽ
+                              duyệt chi tại màn hình Duyệt hoàn tiền (không tạo lệnh trùng).
                             </div>
                             {activeCase.case_type === 'COMPLAINT' && (
                               <div>
-                                <Button
-                                  danger
-                                  size="small"
-                                  disabled={!canHandleSupport}
-                                  loading={resolveCaseMutation.isPending}
-                                  onClick={() => void handleResolveCase('REJECT_COMPLAINT')}
+                                <Tooltip
+                                  title={
+                                    !canHandleSupport
+                                      ? 'Chỉ nhân viên CSKH được phép từ chối khiếu nại'
+                                      : undefined
+                                  }
                                 >
-                                  Từ chối khiếu nại &amp; Hủy lệnh hoàn chờ
-                                </Button>
+                                  <span>
+                                    <Button
+                                      danger
+                                      size="small"
+                                      disabled={!canHandleSupport}
+                                      loading={resolveCaseMutation.isPending}
+                                      onClick={openRejectComplaintModal}
+                                    >
+                                      Từ chối khiếu nại &amp; Hủy lệnh hoàn chờ
+                                    </Button>
+                                  </span>
+                                </Tooltip>
                               </div>
                             )}
                           </div>
@@ -911,6 +975,49 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
           },
         ]}
       />
+
+      <Modal
+        title={`Xác nhận từ chối khiếu nại · ${activeCase?.case_code ?? ''}`}
+        open={rejectModalOpen}
+        onCancel={() => setRejectModalOpen(false)}
+        onOk={() => void handleResolveCase('REJECT_COMPLAINT', rejectReason)}
+        okText="Xác nhận từ chối & Gửi khách"
+        cancelText="Hủy"
+        okButtonProps={{ danger: true, disabled: rejectReason.trim().length < 5 }}
+        confirmLoading={resolveCaseMutation.isPending}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 8 }}>
+          <div className="ec-meta-text">
+            Khách hàng: <strong>{activeCase?.customer_name}</strong> · Đơn{' '}
+            <strong className="tabular-nums">{activeCase?.order_code}</strong>
+          </div>
+          {activeCase?.has_active_refund && (
+            <div
+              style={{
+                padding: '8px 12px',
+                borderRadius: 10,
+                backgroundColor: 'var(--ec-danger-soft)',
+                color: 'var(--ec-danger)',
+                fontSize: 12.5,
+                fontWeight: 600,
+              }}
+            >
+              Lệnh hoàn tiền đang chờ gắn với khiếu nại này cũng sẽ bị hủy.
+            </div>
+          )}
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
+              Lý do từ chối gửi tới khách hàng (bắt buộc, tối thiểu 5 ký tự) *
+            </div>
+            <Input.TextArea
+              rows={3}
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="VD: Ảnh bằng chứng không khớp món trong túi giao hoặc quá hạn 5 ngày khiếu nại..."
+            />
+          </div>
+        </div>
+      </Modal>
     </QueryStateBoundary>
   )
 }
