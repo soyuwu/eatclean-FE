@@ -1,0 +1,242 @@
+/* =========================================================
+   F04 · CART & CHECKOUT (C2, C3, C4) — Full Responsive
+   ========================================================= */
+.ec-cart-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 20px;
+  align-items: start;
+  padding-bottom: 92px;
+}
+
+.ec-cart-section-card {
+  background-color: var(--ec-surface-lowest);
+  border: 1px solid var(--ec-storefront-border);
+  border-radius: var(--ec-radius-xl);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ec-cart-day-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ec-cart-day-tab {
+  padding: 10px 4px;
+  border-radius: var(--ec-radius-md);
+  border: 1px solid var(--ec-storefront-border);
+  background-color: var(--ec-storefront-bg);
+  color: var(--ec-text-primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.ec-cart-day-tab.is-active {
+  background-color: var(--ec-primary);
+  border-color: var(--ec-primary);
+  color: var(--ec-on-primary);
+}
+
+.ec-cart-day-tab.is-missing:not(.is-active) {
+  border-color: #eab308;
+  background-color: var(--ec-warning-soft);
+}
+
+.ec-cart-meal-row {
+  display: flex;
+  gap: 14px;
+  padding: 14px;
+  border-radius: var(--ec-radius-lg);
+  border: 1px solid var(--ec-storefront-border);
+  background-color: var(--ec-surface-lowest);
+  align-items: flex-start;
+}
+
+.ec-cart-meal-thumb {
+  width: 80px;
+  height: 80px;
+  border-radius: 12px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background-color: #e6e9e2;
+}
+
+.ec-cart-meal-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ec-cart-missing-slot {
+  padding: 18px 16px;
+  border-radius: var(--ec-radius-lg);
+  border: 1.5px dashed #d97706;
+  background-color: #fffbeb;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.ec-allergen-alert-box {
+  padding: 10px 12px;
+  border-radius: var(--ec-radius-md);
+  background-color: var(--ec-danger-soft);
+  color: var(--ec-danger);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.ec-addon-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ec-storefront-border);
+}
+
+.ec-addon-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.ec-qty-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ec-qty-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--ec-radius-md);
+  border: 1px solid var(--ec-storefront-border);
+  background-color: var(--ec-surface-lowest);
+  color: var(--ec-text-primary);
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ec-desktop-checkout-cta {
+  display: none;
+}
+
+.ec-qty-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ec-cart-summary-sticky {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ec-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+
+/* Mobile Sticky Bottom Bar (< 1024px) */
+.ec-mobile-sticky-checkout {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  background-color: var(--ec-surface-lowest);
+  border-top: 1px solid var(--ec-storefront-border);
+  box-shadow: var(--ec-shadow-sticky);
+  padding: 12px 16px env(safe-area-inset-bottom, 12px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* Swap Dish Drawer item */
+.ec-swap-option-card {
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--ec-radius-lg);
+  border: 1.5px solid var(--ec-storefront-border);
+  background-color: var(--ec-surface-lowest);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.ec-swap-option-card.is-selected {
+  border-color: var(--ec-primary);
+  background-color: #f4fbf6;
+}
+
+/* Checkout VietQR C4 */
+.ec-checkout-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 24px;
+  align-items: start;
+}
+
+.ec-qr-frame {
+  width: 220px;
+  height: 220px;
+  margin: 0 auto;
+  padding: 16px;
+  border-radius: var(--ec-radius-xl);
+  border: 1px solid var(--ec-storefront-border);
+  background-color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (min-width: 1024px) {
+  .ec-cart-layout {
+    grid-template-columns: minmax(0, 1fr) 390px;
+    gap: 28px;
+    padding-bottom: 0;
+  }
+
+  .ec-cart-summary-sticky {
+    position: sticky;
+    top: calc(var(--ec-header-height) + 24px);
+  }
+
+  .ec-mobile-sticky-checkout {
+    display: none;
+  }
+
+  .ec-desktop-checkout-cta {
+    display: block;
+  }
+
+  .ec-qty-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .ec-checkout-grid {
+    grid-template-columns: minmax(0, 52fr) minmax(0, 48fr);
+    gap: 28px;
+  }
+}

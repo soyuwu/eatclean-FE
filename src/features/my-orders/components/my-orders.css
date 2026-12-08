@@ -1,0 +1,84 @@
+/* =========================================================
+   F05 · MY ORDERS (C5) — Full Responsive Editorial
+   ========================================================= */
+.ec-order-card {
+  background-color: var(--ec-surface-lowest);
+  border: 1px solid var(--ec-storefront-border);
+  border-radius: var(--ec-radius-xl);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  transition: border-color 0.15s ease;
+}
+
+.ec-order-card:hover {
+  border-color: #b7c8bc;
+}
+
+.ec-order-detail-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.ec-delivery-card {
+  background-color: var(--ec-surface-lowest);
+  border: 1px solid var(--ec-storefront-border);
+  border-radius: var(--ec-radius-xl);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ec-delivery-date-badge {
+  min-width: 56px;
+  padding: 8px 6px;
+  border-radius: 12px;
+  background-color: var(--ec-storefront-bg);
+  border: 1px solid var(--ec-storefront-border);
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.ec-schedule-edit-box {
+  padding: 18px 20px;
+  border-radius: var(--ec-radius-xl);
+  border: 1px solid #b7d7c2;
+  background-color: var(--ec-primary-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ec-schedule-locked-box {
+  padding: 16px 20px;
+  border-radius: var(--ec-radius-xl);
+  border: 1px solid var(--ec-storefront-border);
+  background-color: var(--ec-surface-lowest);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ec-order-sidebar-sticky {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+@media (min-width: 1024px) {
+  .ec-order-detail-grid {
+    grid-template-columns: minmax(0, 1fr) 360px;
+    gap: 28px;
+  }
+
+  .ec-order-sidebar-sticky {
+    position: sticky;
+    top: calc(var(--ec-header-height) + 24px);
+  }
+}

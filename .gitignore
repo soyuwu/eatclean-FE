@@ -6,3 +6,6 @@ dist/
 *.local
 *.tsbuildinfo
 .DS_Store
+.agent/
+docs/
+*.docx
