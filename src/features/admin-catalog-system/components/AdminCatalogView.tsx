@@ -194,7 +194,6 @@ export function AdminCatalogView({ searchKeyword = '' }: AdminCatalogViewProps) 
         carb_g: dish.carb_g,
         fat_g: dish.fat_g,
         shelf_life_days: dish.shelf_life_days,
-        allergens_text: dish.allergen_names.join(', '),
         is_active: dish.is_active,
       })
     } else {
@@ -211,14 +210,9 @@ export function AdminCatalogView({ searchKeyword = '' }: AdminCatalogViewProps) 
     carb_g: number
     fat_g: number
     shelf_life_days: number
-    allergens_text?: string
     is_active: boolean
   }) => {
     try {
-      const allergens = (values.allergens_text ?? '')
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean)
       await upsertDishMutation.mutateAsync({
         id: editingDish?.id,
         name: values.name,
@@ -227,7 +221,7 @@ export function AdminCatalogView({ searchKeyword = '' }: AdminCatalogViewProps) 
         carb_g: values.carb_g,
         fat_g: values.fat_g,
         shelf_life_days: values.shelf_life_days,
-        allergen_names: allergens,
+        allergen_names: editingDish?.allergen_names ?? [],
         is_active: values.is_active,
       })
       message.success(editingDish ? 'Đã cập nhật món ăn.' : 'Đã thêm món ăn mới.')
@@ -881,9 +875,6 @@ export function AdminCatalogView({ searchKeyword = '' }: AdminCatalogViewProps) 
                   <InputNumber min={0} style={{ width: '100%' }} className="tabular-nums" />
                 </Form.Item>
               </div>
-              <Form.Item name="allergens_text" label="Thành phần lưu ý (cách nhau dấu phẩy)">
-                <Input placeholder="Hải sản, Đậu phộng..." />
-              </Form.Item>
               <Form.Item name="is_active" label="Đang phục vụ" valuePropName="checked">
                 <Switch />
               </Form.Item>

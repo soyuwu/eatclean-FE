@@ -1,7 +1,10 @@
 import {
   DEMO_CUSTOMER_USER_ID,
+  attachGuestTdeeStateToNewUser,
   readAdminCatalogIfPresent,
+  readUserProfile,
   syncAuthUserToAdminCatalog,
+  writeUserProfile,
 } from '../../shared/admin/mockSync'
 import { apiRequest, isMockEnabled, mockDelay } from '../../shared/api/client'
 import {
@@ -32,7 +35,6 @@ import type {
 
 const STORAGE_SESSION_KEY = 'eatclean_mock_session_v1'
 const STORAGE_USERS_KEY = 'eatclean_mock_users_v1'
-const STORAGE_PROFILE_KEY = 'eatclean_mock_profile_v1'
 const STORAGE_ADDRESSES_KEY = 'eatclean_mock_addresses_v1'
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -51,6 +53,13 @@ function writeStorage<T>(key: string, value: T): void {
   } catch {
     // Ignore storage quota errors in mock mode
   }
+}
+
+function readAllAddresses(): CustomerAddress[] {
+  const existing = readStorage<CustomerAddress[] | null>(STORAGE_ADDRESSES_KEY, null)
+  if (existing !== null) return existing
+  writeStorage(STORAGE_ADDRESSES_KEY, INITIAL_CUSTOMER_ADDRESSES)
+  return INITIAL_CUSTOMER_ADDRESSES
 }
 
 function getMockUsers(): User[] {
@@ -167,24 +176,9 @@ export async function register(payload: RegisterRequest): Promise<AuthSession> {
     writeStorage(STORAGE_USERS_KEY, [...users, newUser])
     syncAuthUserToAdminCatalog(newUser)
 
-    const newProfile: CustomerProfile = {
-      id: `profile-${newUser.id}`,
-      user_id: newUser.id,
-      gender: null,
-      birth_date: null,
-      height_cm: null,
-      weight_kg: null,
-      activity_level: null,
-      goal: null,
-    }
-    writeStorage(STORAGE_PROFILE_KEY, newProfile)
-    writeStorage(STORAGE_ADDRESSES_KEY, [])
-    writeStorage('eatclean_mock_allergies_v1', [])
-    try {
-      window.localStorage.removeItem('eatclean_tdee_survey_v1')
-    } catch {
-      // Ignore storage errors in mock mode
-    }
+    // Preserve any TDEE survey & allergies the guest just completed before registering,
+    // without touching other users' saved addresses or profiles.
+    attachGuestTdeeStateToNewUser(newUser.id)
 
     const session: AuthSession = {
       access_token: `mock-token-${newUser.id}`,
@@ -244,33 +238,8 @@ export async function getAccountOverview(signal?: AbortSignal): Promise<AccountO
     if (!session) return null
 
     const isCustomer = session.role.code === 'CUSTOMER'
-    const isDemoCustomer = session.user.id === DEMO_CUSTOMER_USER_ID
-    const storedProfile = readStorage<CustomerProfile | null>(STORAGE_PROFILE_KEY, null)
-
-    let profile: CustomerProfile | null = null
-    if (isCustomer) {
-      if (storedProfile && storedProfile.user_id === session.user.id) {
-        profile = storedProfile
-      } else if (isDemoCustomer) {
-        profile = INITIAL_CUSTOMER_PROFILE
-      } else {
-        profile = {
-          id: `profile-${session.user.id}`,
-          user_id: session.user.id,
-          gender: null,
-          birth_date: null,
-          height_cm: null,
-          weight_kg: null,
-          activity_level: null,
-          goal: null,
-        }
-      }
-    }
-
-    const storedAddresses = readStorage<CustomerAddress[]>(
-      STORAGE_ADDRESSES_KEY,
-      isDemoCustomer ? INITIAL_CUSTOMER_ADDRESSES : [],
-    )
+    const profile: CustomerProfile | null = isCustomer ? readUserProfile(session.user.id) : null
+    const storedAddresses = readAllAddresses()
     const addresses =
       isCustomer && profile
         ? storedAddresses.filter((a) => a.customer_profile_id === profile.id)
@@ -323,13 +292,13 @@ export async function updateCustomerProfile(
     if (!session) {
       throw new Error('Phiên đăng nhập đã hết hạn.')
     }
-    const current = readStorage<CustomerProfile>(STORAGE_PROFILE_KEY, INITIAL_CUSTOMER_PROFILE)
+    const current = readUserProfile(session.user.id)
     const updated: CustomerProfile = {
       ...current,
       user_id: session.user.id,
       ...payload,
     }
-    writeStorage(STORAGE_PROFILE_KEY, updated)
+    writeUserProfile(session.user.id, updated)
     return updated
   }
 
@@ -353,10 +322,7 @@ export async function createAddress(payload: AddressUpsertRequest): Promise<Cust
         ? INITIAL_CUSTOMER_PROFILE.id
         : `profile-${session.user.id}`
       : INITIAL_CUSTOMER_PROFILE.id
-    const current = readStorage<CustomerAddress[]>(
-      STORAGE_ADDRESSES_KEY,
-      isDemo ? INITIAL_CUSTOMER_ADDRESSES : [],
-    )
+    const current = readAllAddresses()
     const userAddrs = current.filter((a) => a.customer_profile_id === profileId)
     const otherAddrs = current.filter((a) => a.customer_profile_id !== profileId)
     const shouldBeDefault = payload.is_default || userAddrs.length === 0
@@ -393,10 +359,11 @@ export async function updateAddress(
     if (!zone || !zone.is_active) {
       throw new Error('Khu vực này hiện nằm ngoài phạm vi giao hàng tại TP.HCM.')
     }
-    const current = readStorage<CustomerAddress[]>(
-      STORAGE_ADDRESSES_KEY,
-      INITIAL_CUSTOMER_ADDRESSES,
-    )
+    const current = readAllAddresses()
+    const target = current.find((addr) => addr.id === id)
+    if (!target) {
+      throw new Error('Không tìm thấy địa chỉ cần cập nhật.')
+    }
     let updatedItem: CustomerAddress | undefined
     const nextList = current.map((addr) => {
       if (addr.id === id) {
@@ -410,6 +377,7 @@ export async function updateAddress(
         }
         return updatedItem
       }
+      if (addr.customer_profile_id !== target.customer_profile_id) return addr
       return payload.is_default ? { ...addr, is_default: false } : addr
     })
     if (!updatedItem) {
@@ -428,16 +396,16 @@ export async function updateAddress(
 export async function setDefaultAddress(id: string): Promise<CustomerAddress[]> {
   if (isMockEnabled()) {
     await mockDelay(200)
-    const current = readStorage<CustomerAddress[]>(
-      STORAGE_ADDRESSES_KEY,
-      INITIAL_CUSTOMER_ADDRESSES,
+    const current = readAllAddresses()
+    const target = current.find((addr) => addr.id === id)
+    if (!target) return []
+    const nextList = current.map((addr) =>
+      addr.customer_profile_id === target.customer_profile_id
+        ? { ...addr, is_default: addr.id === id }
+        : addr,
     )
-    const nextList = current.map((addr) => ({
-      ...addr,
-      is_default: addr.id === id,
-    }))
     writeStorage(STORAGE_ADDRESSES_KEY, nextList)
-    return nextList
+    return nextList.filter((addr) => addr.customer_profile_id === target.customer_profile_id)
   }
 
   return apiRequest<CustomerAddress[]>(`/account/addresses/${id}/default`, {
@@ -448,13 +416,20 @@ export async function setDefaultAddress(id: string): Promise<CustomerAddress[]> 
 export async function deleteAddress(id: string): Promise<void> {
   if (isMockEnabled()) {
     await mockDelay(200)
-    const current = readStorage<CustomerAddress[]>(
-      STORAGE_ADDRESSES_KEY,
-      INITIAL_CUSTOMER_ADDRESSES,
-    )
+    const current = readAllAddresses()
+    const target = current.find((addr) => addr.id === id)
     const remaining = current.filter((addr) => addr.id !== id)
-    if (remaining.length > 0 && !remaining.some((addr) => addr.is_default)) {
-      remaining[0] = { ...remaining[0], is_default: true }
+    if (target) {
+      const sameOwner = remaining.filter(
+        (addr) => addr.customer_profile_id === target.customer_profile_id,
+      )
+      if (sameOwner.length > 0 && !sameOwner.some((addr) => addr.is_default)) {
+        const promoteId = sameOwner[0].id
+        const idx = remaining.findIndex((a) => a.id === promoteId)
+        if (idx >= 0) {
+          remaining[idx] = { ...remaining[idx], is_default: true }
+        }
+      }
     }
     writeStorage(STORAGE_ADDRESSES_KEY, remaining)
     return

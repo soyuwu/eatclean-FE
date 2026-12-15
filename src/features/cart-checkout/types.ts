@@ -35,6 +35,7 @@ export interface Order {
   ship_to_phone: string
   ship_to_address: string
   delivery_zone_id: string
+  order_note?: string | null
   custom_count: number
   allergen_confirmed_at: string | null
   status: OrderStatus

@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { App as AntdApp, Button, Empty, Modal, Skeleton } from 'antd'
 import { useNavigate, useSearchParams } from 'react-router'
 import { addPackageToCart } from '../../cart-checkout/cartStore'
+import { findNextUnlockedStartDate } from '../../cart-checkout/api'
 import { OrderStepProgress, QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import { formatKcalRange, formatVnd } from '../../../shared/utils/format'
 import { persistPlanSelection, useMealCatalog } from '../hooks'
-import { getMinSelectableDeliveryDate, toIsoDate } from '../schedule'
 import type { MealSlot, PackageCategoryFilter, PackageDetail } from '../types'
 import './meal-catalog.css'
 
@@ -67,7 +67,7 @@ export function MealCatalogView() {
       package_id: pkg.id,
       package_code: pkg.code,
       delivery_zone_id: DEFAULT_ZONE_ID,
-      start_delivery_date: toIsoDate(getMinSelectableDeliveryDate(new Date())),
+      start_delivery_date: findNextUnlockedStartDate(new Date()),
       saved_at: new Date().toISOString(),
     })
     setActivePackage(null)

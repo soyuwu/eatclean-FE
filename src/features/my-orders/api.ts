@@ -1,18 +1,27 @@
 import {
   STOREFRONT_STORAGE_KEYS,
+  buildCustomerShipmentFromDispatch,
+  findDispatchRecordForDelivery,
   getCurrentMockSession,
   getCustomerProfileIdForUser,
+  isDeliveryDatePlanLocked,
+  readAdminCatalogIfPresent,
   syncCustomerCancelToAdmin,
   syncCustomerOrderDatesToAdmin,
+  syncCustomerUnpaidCancelToAdmin,
 } from '../../shared/admin/mockSync'
 import { apiRequest, isMockEnabled, mockDelay } from '../../shared/api/client'
 import type { CheckoutOrderRecord } from '../cart-checkout'
 import { buildSeedSupportCases } from '../customer-support/mock'
-import { buildMockCatalog } from '../meal-catalog/mock'
+import type { SupportCaseDetail } from '../customer-support/types'
+import { buildEffectiveMockCatalog } from '../meal-catalog/api'
+import { MOCK_DISHES } from '../meal-catalog/mock'
 import {
   buildFiveDaySchedule,
+  getMondayOfWeek,
   isDeliveryDateDisabled,
   parseIsoDate,
+  toIsoDate,
 } from '../meal-catalog/schedule'
 import { buildSeedCustomerOrders } from './mock'
 import type {
@@ -39,29 +48,59 @@ function getActiveCustomerProfileId(): string | null {
   return getCustomerProfileIdForUser(session.user.id)
 }
 
-function readOpenComplaintDeliveryIds(): Set<string> {
+function readAllMockSupportCases(): SupportCaseDetail[] {
   try {
     const raw = window.localStorage.getItem(SUPPORT_CASES_STORAGE_KEY)
-    const cases = raw
-      ? (JSON.parse(raw) as {
-          case_type?: string
-          status?: string
-          order_delivery_id?: string | null
-        }[])
-      : buildSeedSupportCases()
-    return new Set(
-      cases
-        .filter(
-          (c) =>
-            c.case_type === 'COMPLAINT' &&
-            c.status === 'OPEN' &&
-            typeof c.order_delivery_id === 'string',
-        )
-        .map((c) => c.order_delivery_id as string),
-    )
+    return raw ? (JSON.parse(raw) as SupportCaseDetail[]) : buildSeedSupportCases()
   } catch {
-    return new Set()
+    return []
   }
+}
+
+function isDeliveryFullyClaimed(
+  del: CustomerOrderDetail['deliveries'][number],
+  cases: SupportCaseDetail[],
+): boolean {
+  const allItems = [
+    ...del.meals.map((m) => ({ id: m.id, name: m.dish_name })),
+    ...(del.addons ?? []).map((a) => ({ id: a.id, name: a.add_on_name })),
+  ]
+  if (allItems.length === 0) return false
+
+  const deliveryCases = cases.filter(
+    (c) =>
+      c.order_delivery_id === del.id ||
+      (Boolean(del.delivery_code) && c.delivery_code === del.delivery_code),
+  )
+  if (deliveryCases.length === 0) return false
+
+  const hasFullDeliveryRefund = deliveryCases.some(
+    (c) =>
+      c.case_type === 'DELIVERY_FAILED' &&
+      c.status !== 'REJECTED' &&
+      c.reason_code !== 'CUSTOMER_ABSENT' &&
+      (c.status === 'RESOLVED' ||
+        c.refunds.some(
+          (r) => r.status === 'PENDING' || r.status === 'PROCESSING' || r.status === 'SUCCEEDED',
+        )),
+  )
+  if (hasFullDeliveryRefund) return true
+
+  return allItems.every((item) =>
+    deliveryCases.some((c) => {
+      if (c.case_type !== 'COMPLAINT' && c.case_type !== 'SHORTAGE') return false
+      const blocksItem =
+        c.status === 'OPEN' ||
+        c.status === 'RESOLVED' ||
+        (c.status === 'REJECTED' && c.case_type === 'COMPLAINT')
+      if (!blocksItem) return false
+      return c.items.some(
+        (ci) =>
+          ci.order_item_id === item.id ||
+          ci.item_name.trim().toLowerCase() === item.name.trim().toLowerCase(),
+      )
+    }),
+  )
 }
 
 function readCheckoutOrders(): CheckoutOrderRecord[] {
@@ -72,6 +111,38 @@ function readCheckoutOrders(): CheckoutOrderRecord[] {
   } catch {
     return []
   }
+}
+
+function resolveDishKcal(dishId: string | null, dishName: string | null): number {
+  const normalizedName = dishName?.trim().toLowerCase() ?? ''
+  const adminCatalog = readAdminCatalogIfPresent()
+  if (adminCatalog) {
+    const found = adminCatalog.dishes.find(
+      (d) =>
+        (dishId && d.id === dishId) ||
+        (normalizedName && d.name.trim().toLowerCase() === normalizedName),
+    )
+    if (found) return found.kcal
+  }
+  const effectiveCatalog = buildEffectiveMockCatalog()
+  for (const wm of effectiveCatalog.weekly_menus) {
+    for (const day of wm.days) {
+      for (const item of day.items) {
+        if (
+          (dishId && item.dish.id === dishId) ||
+          (normalizedName && item.dish.name.trim().toLowerCase() === normalizedName)
+        ) {
+          return item.dish.kcal
+        }
+      }
+    }
+  }
+  const staticHit = MOCK_DISHES.find(
+    (d) =>
+      (dishId && d.id === dishId) ||
+      (normalizedName && d.name.trim().toLowerCase() === normalizedName),
+  )
+  return staticHit?.kcal ?? 500
 }
 
 function convertCheckoutRecord(rec: CheckoutOrderRecord): CustomerOrderDetail {
@@ -96,7 +167,15 @@ function convertCheckoutRecord(rec: CheckoutOrderRecord): CustomerOrderDetail {
           id: item.id,
           meal_slot: item.meal_slot,
           dish_name: item.dish_name ?? 'Suất ăn EatClean theo thực đơn tuần',
-          kcal: 500,
+          kcal: resolveDishKcal(item.dish_id, item.dish_name ?? null),
+        })),
+      addons: rec.order_items
+        .filter((item) => item.item_type === 'ADDON' && item.day_sequence === del.day_sequence)
+        .map((item) => ({
+          id: item.id,
+          add_on_name: item.add_on_name ?? 'Sản phẩm dùng kèm',
+          quantity: item.quantity,
+          unit_price: item.unit_price,
         })),
     })),
   }
@@ -137,13 +216,26 @@ function loadMergedMockOrders(): CustomerOrderDetail[] {
       deliveries: existing.deliveries.map((del, idx) => {
         const freshDel = freshCheckout.deliveries[idx]
         if (!freshDel) return del
+        const mergedAddons =
+          del.addons && del.addons.length > 0 ? del.addons : freshDel.addons
+        const mergedMeals = del.meals.map((m, mIdx) =>
+          m.kcal === 500 && freshDel.meals[mIdx] && freshDel.meals[mIdx].dish_name === m.dish_name
+            ? { ...m, kcal: freshDel.meals[mIdx].kcal }
+            : m,
+        )
         return isStillPlaced
           ? {
               ...del,
               delivery_date: freshDel.delivery_date,
               original_delivery_date: freshDel.original_delivery_date,
+              meals: mergedMeals,
+              addons: mergedAddons,
             }
-          : del
+          : {
+              ...del,
+              meals: mergedMeals,
+              addons: mergedAddons,
+            }
       }),
     }
   })
@@ -154,22 +246,41 @@ function loadMergedMockOrders(): CustomerOrderDetail[] {
     ...syncedBase,
   ]
 
-  const openComplaintDeliveryIds = readOpenComplaintDeliveryIds()
-  const withComplaintFlags = merged.map((orderDetail) => ({
+  const allCases = readAllMockSupportCases()
+  const openComplaintDeliveryIds = new Set(
+    allCases
+      .filter(
+        (c) =>
+          c.case_type === 'COMPLAINT' &&
+          c.status === 'OPEN' &&
+          typeof c.order_delivery_id === 'string',
+      )
+      .map((c) => c.order_delivery_id as string),
+  )
+
+  const hydratedOrders = merged.map((orderDetail) => ({
     ...orderDetail,
-    deliveries: orderDetail.deliveries.map((del) => ({
-      ...del,
-      has_open_complaint: openComplaintDeliveryIds.has(del.id),
-    })),
+    deliveries: orderDetail.deliveries.map((del) => {
+      const dispatchHit = findDispatchRecordForDelivery(del.id, del.delivery_code)
+      const syncedShipment = dispatchHit
+        ? buildCustomerShipmentFromDispatch(dispatchHit, del.delivery_fee)
+        : null
+      return {
+        ...del,
+        shipment: syncedShipment ?? del.shipment,
+        has_open_complaint: openComplaintDeliveryIds.has(del.id),
+        is_fully_claimed: isDeliveryFullyClaimed(del, allCases),
+      }
+    }),
   }))
 
   try {
-    window.localStorage.setItem(MY_ORDERS_STORAGE_KEY, JSON.stringify(withComplaintFlags))
+    window.localStorage.setItem(MY_ORDERS_STORAGE_KEY, JSON.stringify(hydratedOrders))
   } catch {
     // Ignore storage quota errors
   }
 
-  return withComplaintFlags
+  return hydratedOrders
 }
 
 function persistMockOrders(orders: CustomerOrderDetail[]): void {
@@ -202,6 +313,9 @@ export function getOrderCancelEligibility(
 ): { canCancel: boolean; reason: string | null } {
   if (detail.order.status === 'CANCELLED') {
     return { canCancel: false, reason: 'Đơn hàng đã được hủy.' }
+  }
+  if (detail.order.status === 'PLACED') {
+    return { canCancel: true, reason: null }
   }
   if (detail.order.status !== 'CONFIRMED') {
     return {
@@ -259,12 +373,14 @@ export async function cancelMyOrder(
     if (!check.canCancel) {
       throw new Error(check.reason ?? 'Đơn hàng không đủ điều kiện hủy.')
     }
+    const isUnpaidOrder = target.order.status === 'PLACED'
     const updated: CustomerOrderDetail = {
       ...target,
       order: {
         ...target.order,
         status: 'CANCELLED',
       },
+      payment: isUnpaidOrder ? { ...target.payment, status: 'CANCELLED' } : target.payment,
       deliveries: target.deliveries.map((del) => ({
         ...del,
         status: 'CANCELLED',
@@ -272,7 +388,11 @@ export async function cancelMyOrder(
     }
     const nextAll = all.map((o) => (o.order.order_code === orderCode ? updated : o))
     persistMockOrders(nextAll)
-    syncCustomerCancelToAdmin(updated, options)
+    if (isUnpaidOrder) {
+      syncCustomerUnpaidCancelToAdmin(updated)
+    } else {
+      syncCustomerCancelToAdmin(updated, options)
+    }
     return updated
   }
 
@@ -327,8 +447,22 @@ export async function updateOrderDeliveryDates(
     if (!target) {
       throw new Error('Không tìm thấy đơn hàng.')
     }
+    if (target.order.status !== 'CONFIRMED') {
+      throw new Error('Đơn hàng đã vào khâu thực hiện hoặc đã đóng — không thể đổi ngày giao.')
+    }
+    if (target.order.rescheduled_at) {
+      throw new Error('Mỗi đơn hàng chỉ được đổi lịch giao tối đa 1 lần trước 23:59 ngày đặt.')
+    }
+    if (target.deliveries.some((d) => d.status !== 'SCHEDULED')) {
+      throw new Error(
+        'Đơn hàng có lần giao đã chốt kế hoạch nguyên liệu (PLANNED) — lịch giao đã được khóa cứng.',
+      )
+    }
     if (!isSameDayBeforeMidnight(target.order.placed_at)) {
       throw new Error('Đã quá 23:59 ngày đặt hàng. Lịch giao đã được khóa cứng.')
+    }
+    if (target.deliveries[0]?.delivery_date === payload.start_delivery_date) {
+      throw new Error('Ngày bắt đầu giao mới trùng với lịch giao hiện tại — vui lòng chọn ngày khác.')
     }
     const orderDate = new Date(target.order.placed_at)
     const startCandidate = parseIsoDate(payload.start_delivery_date)
@@ -336,19 +470,50 @@ export async function updateOrderDeliveryDates(
       throw new Error('Ngày giao mới bắt buộc là Thứ 2 – Thứ 6, từ 3 ngày sau ngày đặt.')
     }
 
-    const catalogMenus = buildMockCatalog().weekly_menus
+    const catalogMenus = buildEffectiveMockCatalog().weekly_menus
     const newSchedule = buildFiveDaySchedule(payload.start_delivery_date, catalogMenus)
     if (newSchedule.some((day) => !day.is_menu_published)) {
       throw new Error(
         'Lịch 5 ngày giao mới có ngày thuộc tuần chưa công bố thực đơn. Vui lòng chọn ngày trong phạm vi các tuần đang mở.',
       )
     }
+    if (newSchedule.some((day) => isDeliveryDatePlanLocked(day.delivery_date))) {
+      throw new Error(
+        'Lịch giao mới có ngày đã được chốt kế hoạch nguyên liệu (LOCKED). Vui lòng chọn ngày bắt đầu khác.',
+      )
+    }
+
+    const rescheduledAtIso = new Date().toISOString()
     const updated: CustomerOrderDetail = {
       ...target,
-      deliveries: target.deliveries.map((del, idx) => ({
-        ...del,
-        delivery_date: newSchedule[idx]?.delivery_date ?? del.delivery_date,
-      })),
+      order: {
+        ...target.order,
+        rescheduled_at: rescheduledAtIso,
+      },
+      deliveries: target.deliveries.map((del, idx) => {
+        const nextDate = newSchedule[idx]?.delivery_date ?? del.delivery_date
+        const weekMonday = toIsoDate(getMondayOfWeek(parseIsoDate(nextDate)))
+        const weekMenu = catalogMenus.find(
+          (w) => w.week_start_date === weekMonday && w.published_at !== null,
+        )
+        const menuDay = weekMenu?.days.find((d) => d.menu_date === nextDate)
+
+        const updatedMeals = del.meals.map((meal) => {
+          const matchedItem = menuDay?.items.find((i) => i.meal_slot === meal.meal_slot)
+          if (!matchedItem) return meal
+          return {
+            ...meal,
+            dish_name: matchedItem.dish.name,
+            kcal: matchedItem.dish.kcal,
+          }
+        })
+
+        return {
+          ...del,
+          delivery_date: nextDate,
+          meals: updatedMeals,
+        }
+      }),
     }
 
     const nextAll = all.map((o) =>

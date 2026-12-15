@@ -67,14 +67,17 @@ export function SupportRefundListSection() {
       return
     }
     try {
-      await submitAccountMutation.mutateAsync({
+      const updated = await submitAccountMutation.mutateAsync({
         support_case_id: targetCase.id,
         refund_bank_bin: bankBin,
         refund_account_no: accountNo.trim(),
         refund_account_name: accountName.trim().toUpperCase(),
       })
+      const hasPending = updated.refunds.some((r) => r.status === 'PENDING')
       message.success(
-        `Đã lưu tài khoản nhận hoàn cho đơn ${targetCase.order_code}! Yêu cầu đã chuyển CSKH duyệt.`,
+        hasPending
+          ? `Đã lưu tài khoản nhận hoàn cho đơn ${targetCase.order_code}! Lệnh hoàn tiền đã chuyển Quản trị viên duyệt chi.`
+          : `Đã lưu tài khoản nhận hoàn cho đơn ${targetCase.order_code}! Đang chờ CSKH xác minh nguyên nhân.`,
       )
       setAccountNo('')
       setAccountName('')
@@ -144,8 +147,13 @@ export function SupportRefundListSection() {
             {filteredCases.map((item) => {
               const latestRefund = item.refunds[0] ?? null
               const refundStatus = latestRefund?.status ?? null
+              const isPendingDeliveryFaultCheck =
+                item.case_type === 'DELIVERY_FAILED' &&
+                !item.reason_code &&
+                latestRefund?.status !== 'FAILED'
               const needsBankAccount =
                 item.status === 'OPEN' &&
+                !isPendingDeliveryFaultCheck &&
                 ((!item.refund_account_no && item.estimated_refund_amount > 0) ||
                   latestRefund?.status === 'FAILED')
               const isEditingThisCase = editingCaseId === item.id
@@ -196,7 +204,11 @@ export function SupportRefundListSection() {
                     }}
                   >
                     <div>
-                      <div className="ec-meta-text">Số tiền hoàn</div>
+                      <div className="ec-meta-text">
+                        {isPendingDeliveryFaultCheck
+                          ? 'Số tiền hoàn dự kiến (sau khi CSKH xác minh)'
+                          : 'Số tiền hoàn'}
+                      </div>
                       <div
                         className="tabular-nums"
                         style={{ fontSize: 18, fontWeight: 700, color: 'var(--ec-primary)' }}
@@ -213,6 +225,8 @@ export function SupportRefundListSection() {
                           {maskAccountNumber(item.refund_account_no)}
                         </div>
                       </div>
+                    ) : isPendingDeliveryFaultCheck ? (
+                      <StatusChip label="Chờ CSKH xác minh nguyên nhân" tone="info" />
                     ) : (
                       <div
                         style={{
@@ -236,6 +250,34 @@ export function SupportRefundListSection() {
                       </div>
                     )}
                   </div>
+
+                  {item.status === 'OPEN' && !latestRefund && isPendingDeliveryFaultCheck && (
+                    <div
+                      className="ec-meta-text"
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: 10,
+                        backgroundColor: 'var(--ec-storefront-bg)',
+                      }}
+                    >
+                      CSKH đang liên hệ xác minh nguyên nhân giao thất bại. Nếu lỗi thuộc hệ thống
+                      hoặc đối tác vận chuyển, CSKH sẽ lập lệnh hoàn tiền cho bạn.
+                    </div>
+                  )}
+
+                  {item.status === 'OPEN' && !latestRefund && item.case_type === 'COMPLAINT' && (
+                    <div
+                      className="ec-meta-text"
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: 10,
+                        backgroundColor: 'var(--ec-storefront-bg)',
+                      }}
+                    >
+                      Đã tiếp nhận khiếu nại kèm ảnh minh chứng — đang chờ CSKH thẩm định trước khi
+                      lập lệnh hoàn tiền gửi Quản trị viên duyệt chi.
+                    </div>
+                  )}
 
                   {/* Inline Bank Account Form Scoped Strictly to This Order/Case */}
                   {needsBankAccount && isEditingThisCase && (
@@ -310,8 +352,8 @@ export function SupportRefundListSection() {
                         />
                         <span>
                           {latestRefund.approved_at
-                            ? 'CSKH đã duyệt hoàn tiền'
-                            : 'Đang chờ CSKH xác minh & duyệt (trong vòng 48 giờ)'}
+                            ? 'Quản trị viên đã duyệt chi hoàn'
+                            : 'Đang chờ Quản trị viên duyệt chi hoàn (trong vòng 48 giờ)'}
                         </span>
                       </div>
                       <div className="ec-refund-step">

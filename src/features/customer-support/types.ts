@@ -88,6 +88,8 @@ export interface ComplaintOrderItemOption {
   name: string
   max_quantity: number
   unit_price: number
+  already_claimed?: boolean
+  claimed_reason?: string
 }
 
 export interface ComplaintEligibleDelivery {

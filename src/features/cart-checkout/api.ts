@@ -1,21 +1,26 @@
 import {
+  getActiveStorageOwnerKey,
   getCurrentMockSession,
   getCustomerProfileIdForUser,
+  isDeliveryDatePlanLocked,
   readAdminCatalogIfPresent,
+  readUserAllergies,
   syncCustomerOrderToAdmin,
 } from '../../shared/admin/mockSync'
 import { apiRequest, isMockEnabled, mockDelay } from '../../shared/api/client'
-import { buildMockCatalog } from '../meal-catalog/mock'
+import { formatDateVn } from '../../shared/utils/format'
+import { buildEffectiveMockCatalog } from '../meal-catalog/api'
 import {
+  addDays,
   buildFiveDaySchedule,
   getMinSelectableDeliveryDate,
   isDeliveryDateDisabled,
   parseIsoDate,
   toIsoDate,
 } from '../meal-catalog/schedule'
+import type { WeeklyMenu } from '../meal-catalog/types'
 import {
   MOCK_ADD_ON_PRODUCTS,
-  MOCK_DECLARED_ALLERGEN_IDS,
   MOCK_ZONE_DELIVERY_FEES,
 } from './mock'
 import type {
@@ -28,7 +33,6 @@ import type {
 
 const ORDERS_STORAGE_KEY = 'eatclean_mock_orders_v1'
 const DRAFT_SELECTION_KEY = 'eatclean_selected_plan_draft_v1'
-const SHARED_ALLERGIES_STORAGE_KEY = 'eatclean_mock_allergies_v1'
 
 export interface SavedPlanDraft {
   package_id: string
@@ -91,6 +95,33 @@ function isSameCalendarDate(a: Date, b: Date): boolean {
   )
 }
 
+export function findLockedDatesInSchedule(dates: string[]): string[] {
+  return dates.filter((d) => isDeliveryDatePlanLocked(d))
+}
+
+export function findNextUnlockedStartDate(
+  now: Date = new Date(),
+  weeklyMenus?: Pick<WeeklyMenu, 'week_start_date' | 'published_at'>[],
+): string {
+  const effectiveMenus = weeklyMenus ?? buildEffectiveMockCatalog().weekly_menus
+  const minDate = getMinSelectableDeliveryDate(now)
+  let firstUnlockedFallback: string | null = null
+
+  for (let offset = 0; offset < 45; offset += 1) {
+    const candidate = addDays(minDate, offset)
+    if (isDeliveryDateDisabled(candidate, now)) continue
+    const candidateIso = toIsoDate(candidate)
+    const fiveDays = buildFiveDaySchedule(candidateIso, effectiveMenus)
+    const allUnlocked = fiveDays.every((day) => !isDeliveryDatePlanLocked(day.delivery_date))
+    if (!allUnlocked) continue
+    if (!firstUnlockedFallback) firstUnlockedFallback = candidateIso
+    if (effectiveMenus.length === 0 || fiveDays.every((day) => day.is_menu_published)) {
+      return candidateIso
+    }
+  }
+  return firstUnlockedFallback ?? toIsoDate(minDate)
+}
+
 export async function getAddOnProducts(signal?: AbortSignal): Promise<AddOnProduct[]> {
   if (isMockEnabled()) {
     await mockDelay(180, signal)
@@ -119,20 +150,10 @@ export async function getAddOnProducts(signal?: AbortSignal): Promise<AddOnProdu
 export async function getCustomerAllergenIds(signal?: AbortSignal): Promise<string[]> {
   if (isMockEnabled()) {
     await mockDelay(120, signal)
-    try {
-      const raw = window.localStorage.getItem(SHARED_ALLERGIES_STORAGE_KEY)
-      if (raw) {
-        const parsed = JSON.parse(raw) as { allergen_id?: string }[]
-        if (Array.isArray(parsed)) {
-          return parsed
-            .map((item) => item.allergen_id)
-            .filter((id): id is string => typeof id === 'string' && id.length > 0)
-        }
-      }
-    } catch {
-      // Fallback to default mock allergen IDs
-    }
-    return MOCK_DECLARED_ALLERGEN_IDS
+    const ownerKey = getActiveStorageOwnerKey()
+    return readUserAllergies(ownerKey)
+      .map((item) => item.allergen_id)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0)
   }
   return apiRequest<string[]>('/account/allergies', { signal })
 }
@@ -160,7 +181,25 @@ export async function createOrderAndPayment(
 ): Promise<CheckoutOrderRecord> {
   if (isMockEnabled()) {
     await mockDelay(300)
-    const nowIso = new Date().toISOString()
+    const now = new Date()
+    const nowIso = now.toISOString()
+
+    const scheduledDates = payload.delivery_dates.slice(0, 5)
+    if (scheduledDates.length < 5) {
+      throw new Error('Lịch giao phải đủ 5 ngày giao hàng hợp lệ.')
+    }
+    if (isDeliveryDateDisabled(parseIsoDate(scheduledDates[0]), now)) {
+      throw new Error(
+        `Ngày bắt đầu giao ${formatDateVn(scheduledDates[0])} không hợp lệ (chỉ nhận T2–T6 từ D+3 trở đi).`,
+      )
+    }
+    const lockedDates = findLockedDatesInSchedule(scheduledDates)
+    if (lockedDates.length > 0) {
+      throw new Error(
+        `Ngày giao ${lockedDates.map(formatDateVn).join(', ')} đã bị khóa sổ chốt nhu cầu (LOCKED) — vui lòng chọn ngày bắt đầu giao khác.`,
+      )
+    }
+
     const orderId = `01937300-0000-7000-8000-${Date.now().toString().slice(-12)}`
     const orderCode = generateOrderCode()
 
@@ -229,6 +268,7 @@ export async function createOrderAndPayment(
         ship_to_phone: payload.ship_to_phone.trim(),
         ship_to_address: payload.ship_to_address.trim(),
         delivery_zone_id: payload.delivery_zone_id,
+        order_note: payload.order_note?.trim() || null,
         custom_count: payload.custom_count,
         allergen_confirmed_at: payload.allergen_confirmed_at,
         status: 'PLACED',
@@ -255,13 +295,26 @@ export async function createOrderAndPayment(
   })
 }
 
+function getActiveCheckoutProfileId(): string | null {
+  const session = getCurrentMockSession()
+  if (!session) return null
+  return getCustomerProfileIdForUser(session.user.id)
+}
+
 export async function getCheckoutOrder(
   orderCode: string,
   signal?: AbortSignal,
 ): Promise<CheckoutOrderRecord | null> {
   if (isMockEnabled()) {
     await mockDelay(200, signal)
-    return readOrders().find((r) => r.order.order_code === orderCode) ?? null
+    const profileId = getActiveCheckoutProfileId()
+    if (!profileId) return null
+    return (
+      readOrders().find(
+        (r) =>
+          r.order.order_code === orderCode && r.order.customer_profile_id === profileId,
+      ) ?? null
+    )
   }
   return apiRequest<CheckoutOrderRecord>(`/orders/${encodeURIComponent(orderCode)}/checkout`, {
     signal,
@@ -271,8 +324,29 @@ export async function getCheckoutOrder(
 export async function simulatePaymentSuccess(orderCode: string): Promise<CheckoutOrderRecord> {
   if (isMockEnabled()) {
     await mockDelay(300)
+    const profileId = getActiveCheckoutProfileId()
+    if (!profileId) {
+      throw new Error('Vui lòng đăng nhập đúng tài khoản đặt hàng để xác nhận thanh toán.')
+    }
     const nowIso = new Date().toISOString()
     const records = readOrders()
+    const target = records.find(
+      (rec) =>
+        rec.order.order_code === orderCode && rec.order.customer_profile_id === profileId,
+    )
+    if (!target) throw new Error('Không tìm thấy đơn hàng thuộc tài khoản của bạn.')
+    if (target.order.status !== 'PLACED') {
+      throw new Error('Đơn hàng không còn ở trạng thái chờ thanh toán.')
+    }
+    const lockedDates = findLockedDatesInSchedule(
+      target.order_deliveries.map((d) => d.delivery_date),
+    )
+    if (lockedDates.length > 0) {
+      throw new Error(
+        `Ngày giao ${lockedDates.map(formatDateVn).join(', ')} đã bị khóa sổ chốt nhu cầu (LOCKED) trước khi hoàn tất thanh toán. Vui lòng bấm "Tạo lại mã thanh toán mới" để cập nhật sang ngày giao mở gần nhất.`,
+      )
+    }
+
     let updated: CheckoutOrderRecord | null = null
 
     const next = records.map((rec) => {
@@ -309,7 +383,24 @@ export async function simulatePaymentSuccess(orderCode: string): Promise<Checkou
 export async function expirePaymentLink(orderCode: string): Promise<CheckoutOrderRecord> {
   if (isMockEnabled()) {
     await mockDelay(200)
+    const profileId = getActiveCheckoutProfileId()
+    if (!profileId) {
+      throw new Error('Vui lòng đăng nhập đúng tài khoản đặt hàng để thao tác.')
+    }
     const records = readOrders()
+    const target = records.find(
+      (rec) =>
+        rec.order.order_code === orderCode && rec.order.customer_profile_id === profileId,
+    )
+    if (!target) throw new Error('Không tìm thấy đơn hàng thuộc tài khoản của bạn.')
+    if (
+      target.order.status !== 'PLACED' ||
+      target.payment.status === 'PAID' ||
+      target.payment.status === 'CANCELLED'
+    ) {
+      throw new Error('Chỉ đơn hàng đang chờ thanh toán mới có thể hết hạn liên kết VietQR.')
+    }
+
     let updated: CheckoutOrderRecord | null = null
 
     const next = records.map((rec) => {
@@ -340,11 +431,18 @@ export async function expirePaymentLink(orderCode: string): Promise<CheckoutOrde
 export async function recreatePaymentLink(orderCode: string): Promise<CheckoutOrderRecord> {
   if (isMockEnabled()) {
     await mockDelay(250)
+    const profileId = getActiveCheckoutProfileId()
+    if (!profileId) {
+      throw new Error('Vui lòng đăng nhập đúng tài khoản đặt hàng để tạo lại link thanh toán.')
+    }
     const now = new Date()
     const records = readOrders()
-    const target = records.find((rec) => rec.order.order_code === orderCode)
+    const target = records.find(
+      (rec) =>
+        rec.order.order_code === orderCode && rec.order.customer_profile_id === profileId,
+    )
     if (!target) {
-      throw new Error('Không tìm thấy đơn hàng để tạo lại link thanh toán.')
+      throw new Error('Không tìm thấy đơn hàng thuộc tài khoản của bạn để tạo lại link thanh toán.')
     }
     if (target.order.status !== 'PLACED') {
       throw new Error('Chỉ đơn đang chờ thanh toán mới được tạo lại link VietQR.')
@@ -373,16 +471,28 @@ export async function recreatePaymentLink(orderCode: string): Promise<CheckoutOr
     const firstDateInvalidForToday = firstDateIso
       ? isDeliveryDateDisabled(parseIsoDate(firstDateIso), now)
       : true
+    const hasLockedDeliveryDate = target.order_deliveries.some((d) =>
+      isDeliveryDatePlanLocked(d.delivery_date),
+    )
 
-    if (crossedIntoNewDay || firstDateInvalidForToday) {
-      const recalculatedStart = firstDateInvalidForToday
-        ? toIsoDate(getMinSelectableDeliveryDate(now))
-        : firstDateIso
-      const catalogMenus = buildMockCatalog().weekly_menus
+    if (crossedIntoNewDay || firstDateInvalidForToday || hasLockedDeliveryDate) {
+      const recalculatedStart =
+        firstDateInvalidForToday || hasLockedDeliveryDate
+          ? findNextUnlockedStartDate(now)
+          : firstDateIso
+      const catalogMenus = buildEffectiveMockCatalog().weekly_menus
       const recalculatedSchedule = buildFiveDaySchedule(recalculatedStart, catalogMenus)
       if (recalculatedSchedule.some((day) => !day.is_menu_published)) {
         throw new Error(
-          'Khi sang ngày mới, lịch 5 ngày giao dự kiến rơi vào tuần chưa công bố thực đơn. Vui lòng đặt lại đơn mới.',
+          'Lịch 5 ngày giao dự kiến mới rơi vào tuần chưa công bố thực đơn. Vui lòng đặt lại đơn mới.',
+        )
+      }
+      const stillLocked = findLockedDatesInSchedule(
+        recalculatedSchedule.map((day) => day.delivery_date),
+      )
+      if (stillLocked.length > 0) {
+        throw new Error(
+          `Ngày giao ${stillLocked.map(formatDateVn).join(', ')} đã bị khóa sổ chốt nhu cầu. Vui lòng đặt lại đơn mới với ngày bắt đầu khác.`,
         )
       }
       nextDeliveries = target.order_deliveries.map((del, idx) => ({

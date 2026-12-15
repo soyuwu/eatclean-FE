@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, Modal, Skeleton } from 'antd'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
+import { QueryStateBoundary } from '../../../shared/ui'
 import { useMealCatalog } from '../hooks'
-import { toIsoDate } from '../schedule'
+import { addDays, getMondayOfWeek, toIsoDate } from '../schedule'
 import type { DishDetail, MealSlot } from '../types'
 import './meal-catalog.css'
 
@@ -21,6 +21,7 @@ export function WeeklyMenuTableView() {
 
   // Index 0 = Tuần hiện tại (mặc định), Index 1..3 = các tuần kế tiếp đã công bố
   const [selectedWeekIndex, setSelectedWeekIndex] = useState(0)
+  const weekInitializedRef = useRef(false)
   const [activeDish, setActiveDish] = useState<DishDetail | null>(null)
 
   useEffect(() => {
@@ -31,6 +32,22 @@ export function WeeklyMenuTableView() {
   }, [searchParams, navigate])
 
   const weeklyMenus = catalog?.weekly_menus ?? []
+
+  useEffect(() => {
+    if (weekInitializedRef.current || weeklyMenus.length === 0) return
+    const today = new Date()
+    const baseMonday =
+      today.getDay() === 0 || today.getDay() === 6
+        ? getMondayOfWeek(addDays(today, today.getDay() === 6 ? 2 : 1))
+        : getMondayOfWeek(today)
+    const baseMondayIso = toIsoDate(baseMonday)
+    const matchIdx = weeklyMenus.findIndex((w) => w.week_start_date >= baseMondayIso)
+    if (matchIdx >= 0) {
+      setSelectedWeekIndex(matchIdx)
+    }
+    weekInitializedRef.current = true
+  }, [weeklyMenus])
+
   const currentWeek = weeklyMenus[selectedWeekIndex] ?? weeklyMenus[0] ?? null
   const todayIso = toIsoDate(new Date())
 
@@ -211,15 +228,6 @@ export function WeeklyMenuTableView() {
                   {activeDish.shelf_life_days} ngày
                 </span>
               </div>
-
-              {activeDish.allergens.length > 0 && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <span className="ec-meta-text">Thành phần cần lưu ý:</span>
-                  {activeDish.allergens.map((a) => (
-                    <StatusChip key={a.id} label={a.name} tone="orange" />
-                  ))}
-                </div>
-              )}
             </div>
           )}
         </Modal>

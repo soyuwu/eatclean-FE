@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { App as AntdApp, Button, Skeleton } from 'antd'
 import { Link, useParams } from 'react-router'
+import { isDeliveryDatePlanLocked } from '../../../shared/admin/mockSync'
 import { isMockEnabled } from '../../../shared/api/client'
 import { OrderStepProgress, QueryStateBoundary, StatusChip } from '../../../shared/ui'
-import { formatVnd } from '../../../shared/utils/format'
+import { formatDateVn, formatVnd } from '../../../shared/utils/format'
 import {
   useCheckoutOrder,
   useExpirePaymentLink,
@@ -103,9 +104,17 @@ export function CheckoutPaymentView() {
     ? formatRemainingMmSs(record.payment.expires_at, nowMs)
     : { text: '15:00', isExpired: false }
 
-  const isPaid = record?.payment.status === 'PAID'
+  const isCancelled =
+    record?.order.status === 'CANCELLED' || record?.payment.status === 'CANCELLED'
+  const isPaid = !isCancelled && record?.payment.status === 'PAID'
   const isExpired =
-    record?.payment.status === 'EXPIRED' || (!isPaid && countdown.isExpired)
+    !isCancelled && !isPaid && (record?.payment.status === 'EXPIRED' || countdown.isExpired)
+  const lockedDeliveryDates = record
+    ? record.order_deliveries
+        .map((d) => d.delivery_date)
+        .filter((dateIso) => isDeliveryDatePlanLocked(dateIso))
+    : []
+  const hasLockedDeliveryDate = !isCancelled && !isPaid && lockedDeliveryDates.length > 0
 
   const handleSimulatePaid = async () => {
     try {
@@ -142,7 +151,7 @@ export function CheckoutPaymentView() {
       onRetry={() => void orderQuery.refetch()}
       isEmpty={!record}
       emptyTitle="Không tìm thấy giao dịch thanh toán"
-      emptyDescription="Đơn hàng không tồn tại hoặc chưa được khởi tạo từ giỏ món."
+      emptyDescription="Đơn hàng không tồn tại, chưa được khởi tạo hoặc không thuộc tài khoản đang đăng nhập."
       emptyAction={
         <Link to="/cart">
           <Button type="primary">Quay về giỏ món</Button>
@@ -156,9 +165,56 @@ export function CheckoutPaymentView() {
     >
       {record && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          <OrderStepProgress currentStep={isPaid ? 4 : 3} />
+          {!isCancelled && <OrderStepProgress currentStep={isPaid ? 4 : 3} />}
 
-          {isPaid ? (
+          {isCancelled ? (
+            <section
+              className="ec-cart-section-card"
+              style={{
+                maxWidth: 560,
+                margin: '0 auto',
+                width: '100%',
+                textAlign: 'center',
+                padding: '36px 28px',
+                gap: 16,
+              }}
+            >
+              <div>
+                <StatusChip label="ĐƠN HÀNG ĐÃ BỊ HỦY" tone="danger" />
+              </div>
+
+              <h1 className="ec-page-title">
+                Đơn hàng {record.order.order_code} đã bị hủy — không thể thanh toán
+              </h1>
+
+              <p className="ec-meta-text" style={{ margin: 0, fontSize: 14, lineHeight: '22px' }}>
+                {record.payment.status === 'PAID'
+                  ? `Đơn hàng ${record.package_name} đã được hủy sau khi thanh toán. Vui lòng theo dõi tiến độ hoàn tiền tại mục Hỗ trợ hoặc Chi tiết đơn hàng.`
+                  : `Liên kết VietQR của đơn hàng ${record.package_name} đã bị vô hiệu hóa do đơn hàng đã hủy trước khi thanh toán.`}
+              </p>
+
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'center',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                  marginTop: 8,
+                }}
+              >
+                <Link to="/orders">
+                  <Button type="primary" size="large">
+                    Xem danh sách đơn hàng
+                  </Button>
+                </Link>
+                <Link to="/order">
+                  <Button type="default" size="large">
+                    Đặt gói ăn mới
+                  </Button>
+                </Link>
+              </div>
+            </section>
+          ) : isPaid ? (
             <section
               className="ec-cart-section-card"
               style={{
@@ -280,7 +336,33 @@ export function CheckoutPaymentView() {
                   </div>
                 </div>
 
-                {isExpired ? (
+                {hasLockedDeliveryDate ? (
+                  <div
+                    style={{
+                      width: '100%',
+                      padding: 14,
+                      borderRadius: 12,
+                      backgroundColor: 'var(--ec-danger-soft)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ec-danger)' }}>
+                      Ngày giao {lockedDeliveryDates.map(formatDateVn).join(', ')} vừa bị khóa sổ
+                      chốt nhu cầu (LOCKED) — không thể thanh toán cho ngày này.
+                    </div>
+                    <Button
+                      type="primary"
+                      size="large"
+                      block
+                      loading={recreateLinkMutation.isPending}
+                      onClick={() => void handleRecreateLink()}
+                    >
+                      Cập nhật sang ngày giao mở gần nhất &amp; Tạo lại mã VietQR
+                    </Button>
+                  </div>
+                ) : isExpired ? (
                   <div
                     style={{
                       width: '100%',
@@ -348,6 +430,48 @@ export function CheckoutPaymentView() {
                     {formatVnd(record.order_deliveries.reduce((s, d) => s + d.delivery_fee, 0))}
                   </strong>
                 </div>
+                {(() => {
+                  const addOnItems = record.order_items.filter((i) => i.item_type === 'ADDON')
+                  const addOnSubtotal = addOnItems.reduce(
+                    (sum, i) => sum + i.unit_price * i.quantity,
+                    0,
+                  )
+                  if (addOnItems.length === 0) return null
+                  return (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 4,
+                        padding: '8px 10px',
+                        borderRadius: 10,
+                        backgroundColor: 'var(--ec-storefront-bg)',
+                        border: '1px solid var(--ec-storefront-border)',
+                      }}
+                    >
+                      <div className="ec-summary-row" style={{ fontSize: 13 }}>
+                        <span style={{ fontWeight: 600 }}>
+                          Sản phẩm dùng kèm ({addOnItems.reduce((s, i) => s + i.quantity, 0)})
+                        </span>
+                        <strong className="tabular-nums">{formatVnd(addOnSubtotal)}</strong>
+                      </div>
+                      {addOnItems.map((item) => (
+                        <div
+                          key={item.id}
+                          className="ec-summary-row ec-meta-text"
+                          style={{ fontSize: 12 }}
+                        >
+                          <span>
+                            {item.add_on_name ?? 'Sản phẩm dùng kèm'} × {item.quantity}
+                          </span>
+                          <span className="tabular-nums">
+                            {formatVnd(item.unit_price * item.quantity)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )
+                })()}
                 <div className="ec-summary-row">
                   <span className="ec-meta-text">Người nhận</span>
                   <span style={{ fontSize: 13, fontWeight: 600 }}>
@@ -358,6 +482,20 @@ export function CheckoutPaymentView() {
                 <div className="ec-meta-text" style={{ textAlign: 'right' }}>
                   {record.order.ship_to_address}
                 </div>
+                {record.order.order_note && (
+                  <div
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      backgroundColor: '#fffbf2',
+                      border: '1px solid #f0cfa0',
+                      fontSize: 12.5,
+                      color: '#9A5B00',
+                    }}
+                  >
+                    <strong>Ghi chú bếp / Dị ứng:</strong> {record.order.order_note}
+                  </div>
+                )}
                 <div
                   className="ec-summary-row"
                   style={{

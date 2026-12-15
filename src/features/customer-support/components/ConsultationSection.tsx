@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { App as AntdApp, Button, Empty, Input, Select, Skeleton } from 'antd'
+import { Link } from 'react-router'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import { formatDateTimeVn } from '../../../shared/utils/format'
+import { useAuthSession } from '../../auth-account'
 import { useConsultations, useCreateConsultation } from '../hooks'
 import type { ConsultationTicket } from '../types'
 
@@ -16,7 +18,9 @@ const TOPIC_OPTIONS = [
 
 export function ConsultationSection() {
   const { message } = AntdApp.useApp()
-  const consultationsQuery = useConsultations()
+  const sessionQuery = useAuthSession()
+  const session = sessionQuery.data ?? null
+  const consultationsQuery = useConsultations(Boolean(session))
   const createMutation = useCreateConsultation()
 
   const tickets = consultationsQuery.data ?? []
@@ -36,6 +40,39 @@ export function ConsultationSection() {
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không thể gửi câu hỏi tư vấn')
     }
+  }
+
+  if (sessionQuery.isLoading) {
+    return (
+      <div className="ec-support-card">
+        <Skeleton active paragraph={{ rows: 4 }} />
+      </div>
+    )
+  }
+
+  if (!session) {
+    return (
+      <section
+        className="ec-support-card"
+        style={{ padding: '36px 24px', textAlign: 'center', alignItems: 'center' }}
+      >
+        <h2 className="ec-section-title">Đăng nhập để gửi câu hỏi &amp; nhận phản hồi từ CSKH</h2>
+        <p className="ec-meta-text" style={{ margin: 0, maxWidth: 460 }}>
+          Lịch sử trao đổi tư vấn được bảo mật riêng theo từng tài khoản khách hàng. Vui lòng đăng
+          nhập để gửi câu hỏi mới hoặc xem phản hồi.
+        </p>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+          <Link to="/login" state={{ from: '/support' }}>
+            <Button type="primary" size="large">
+              Đăng nhập ngay
+            </Button>
+          </Link>
+          <Link to="/register" state={{ from: '/support' }}>
+            <Button size="large">Đăng ký tài khoản</Button>
+          </Link>
+        </div>
+      </section>
+    )
   }
 
   return (

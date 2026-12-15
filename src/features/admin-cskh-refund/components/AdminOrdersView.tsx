@@ -17,6 +17,7 @@ export interface AdminOrdersViewProps {
 
 const ORDER_STATUS_FILTERS: { key: 'ALL' | OrderStatus; label: string }[] = [
   { key: 'ALL', label: 'Tất cả' },
+  { key: 'PLACED', label: 'Chờ thanh toán' },
   { key: 'CONFIRMED', label: 'Đã xác nhận' },
   { key: 'IN_FULFILLMENT', label: 'Đang thực hiện' },
   { key: 'COMPLETED', label: 'Hoàn tất' },
@@ -250,6 +251,20 @@ export function AdminOrdersView({ searchKeyword = '' }: AdminOrdersViewProps) {
                   <span className="ec-meta-text">Địa chỉ</span>
                   <span style={{ textAlign: 'right' }}>{selectedRecord.order.ship_to_address}</span>
                 </div>
+                {selectedRecord.order.order_note && (
+                  <div
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: 10,
+                      backgroundColor: '#fffbf2',
+                      border: '1px solid #f0cfa0',
+                      color: '#9A5B00',
+                      fontSize: 12.5,
+                    }}
+                  >
+                    <strong>Ghi chú khách hàng / Lưu ý bếp:</strong> {selectedRecord.order.order_note}
+                  </div>
+                )}
                 <div className="ec-check-row">
                   <span className="ec-meta-text">Thanh toán</span>
                   <strong className="tabular-nums" style={{ color: 'var(--ec-primary)' }}>

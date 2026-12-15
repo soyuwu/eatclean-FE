@@ -3,7 +3,8 @@ import { Alert, App as AntdApp, Button, DatePicker, Empty, InputNumber, Slider, 
 import dayjs from 'dayjs'
 import { useNavigate } from 'react-router'
 import type { ActivityLevel, Gender, NutritionGoal } from '../../auth-account'
-import { getMinSelectableDeliveryDate, persistPlanSelection } from '../../meal-catalog'
+import { findNextUnlockedStartDate } from '../../cart-checkout/api'
+import { persistPlanSelection } from '../../meal-catalog'
 import type { MealSlot, PackageDetail } from '../../meal-catalog'
 import { QueryStateBoundary } from '../../../shared/ui/QueryStateBoundary'
 import { formatKcal, formatVnd } from '../../../shared/utils/format'
@@ -22,7 +23,7 @@ type SurveyStep = 1 | 2 | 3 | 4
 const STEP_ITEMS: { step: SurveyStep; code: string; label: string }[] = [
   { step: 1, code: 'Bước 1', label: 'Thông tin cơ thể' },
   { step: 2, code: 'Bước 2', label: 'Vận động & Mục tiêu' },
-  { step: 3, code: 'Bước 3', label: 'Khẩu vị & Dị ứng' },
+  { step: 3, code: 'Bước 3', label: 'Khẩu vị ưu tiên' },
   { step: 4, code: 'Bước 4', label: 'Kết quả & Gợi ý gói' },
 ]
 
@@ -167,7 +168,7 @@ export function TdeeSurveyView() {
       weight_kg: profile?.weight_kg ?? prev.weight_kg,
       activity_level: profile?.activity_level ?? prev.activity_level,
       goal: profile?.goal ?? prev.goal,
-      allergen_ids: data.customer_allergies.map((item) => item.allergen_id),
+      allergen_ids: [],
     }))
     if (data.last_result) {
       setResult(data.last_result)
@@ -205,34 +206,25 @@ export function TdeeSurveyView() {
     return null
   }, [form.birth_date, form.height_cm, form.weight_kg])
 
-  const toggleAllergen = (allergenId: string) => {
-    setForm((prev) => {
-      const exists = prev.allergen_ids.includes(allergenId)
-      return {
-        ...prev,
-        allergen_ids: exists
-          ? prev.allergen_ids.filter((id) => id !== allergenId)
-          : [...prev.allergen_ids, allergenId],
-      }
-    })
-  }
-
   const handleCalculate = () => {
     if (step1ValidationError) {
       void message.warning(step1ValidationError)
       setStep(1)
       return
     }
-    submitMutation.mutate(form, {
-      onSuccess: (computed) => {
-        setResult(computed)
-        setStep(4)
-        void message.success('Đã tính TDEE và cập nhật hồ sơ dinh dưỡng của bạn.')
+    submitMutation.mutate(
+      { ...form, allergen_ids: [] },
+      {
+        onSuccess: (computed) => {
+          setResult(computed)
+          setStep(4)
+          void message.success('Đã tính TDEE và cập nhật hồ sơ dinh dưỡng của bạn.')
+        },
+        onError: () => {
+          void message.error('Không thể tính TDEE lúc này. Vui lòng thử lại.')
+        },
       },
-      onError: () => {
-        void message.error('Không thể tính TDEE lúc này. Vui lòng thử lại.')
-      },
-    })
+    )
   }
 
   const handleRetake = () => {
@@ -249,20 +241,12 @@ export function TdeeSurveyView() {
       package_id: pkg.id,
       package_code: pkg.code,
       delivery_zone_id: '01937002-0000-7000-8000-000000000001',
-      start_delivery_date: dayjs(getMinSelectableDeliveryDate()).format('YYYY-MM-DD'),
+      start_delivery_date: findNextUnlockedStartDate(),
       saved_at: new Date().toISOString(),
     })
     void message.success(`Đã chọn ${pkg.name}. Bạn có thể kiểm tra lịch giao và đặt gói ngay.`)
     navigate(`/order?package=${encodeURIComponent(pkg.code)}`)
   }
-
-  const allergenNameMap = useMemo(() => {
-    const map = new Map<string, string>()
-    for (const allergen of data?.allergens ?? []) {
-      map.set(allergen.id, allergen.name)
-    }
-    return map
-  }, [data?.allergens])
 
   return (
     <div className="ec-tdee-page">
@@ -510,13 +494,14 @@ export function TdeeSurveyView() {
 
                 {step === 3 && (
                   <div>
-                    <h2 className="ec-tdee-card-title">Bước 3 · Khẩu vị &amp; Dị ứng thực phẩm</h2>
+                    <h2 className="ec-tdee-card-title">Bước 3 · Phong cách khẩu vị ưu tiên</h2>
                     <p className="ec-tdee-card-desc">
-                      Thông tin dị ứng được lưu vào hồ sơ để hệ thống cảnh báo ngay khi bạn đổi món
-                      trong giỏ hàng.
+                      Chọn phong cách khẩu vị bạn yêu thích để hệ thống đề xuất gói ăn 5 ngày phù
+                      hợp nhất. Nếu có lưu ý riêng hoặc dị ứng thực phẩm, bạn có thể nhập trực tiếp
+                      vào ô Ghi chú đơn hàng khi đặt món để bếp xử lý.
                     </p>
 
-                    <div className="ec-tdee-field-group">
+                    <div className="ec-tdee-field-group" style={{ marginBottom: 0 }}>
                       <div className="ec-tdee-field-label">
                         <span>Phong cách khẩu vị ưu tiên</span>
                       </div>
@@ -536,39 +521,6 @@ export function TdeeSurveyView() {
                             <span className="ec-tdee-option-sub">{opt.description}</span>
                           </button>
                         ))}
-                      </div>
-                    </div>
-
-                    <div className="ec-tdee-field-group" style={{ marginBottom: 0 }}>
-                      <div className="ec-tdee-field-label">
-                        <span>Thực phẩm cần tránh (Dị ứng)</span>
-                        <span className="ec-meta-text tabular-nums">
-                          {form.allergen_ids.length} mục đã chọn
-                        </span>
-                      </div>
-                      <div className="ec-tdee-allergen-wrap">
-                        <button
-                          type="button"
-                          className={`ec-tdee-chip is-none${
-                            form.allergen_ids.length === 0 ? ' is-selected' : ''
-                          }`}
-                          onClick={() => setForm((prev) => ({ ...prev, allergen_ids: [] }))}
-                        >
-                          Không có dị ứng thực phẩm
-                        </button>
-                        {(data?.allergens ?? []).map((allergen) => {
-                          const selected = form.allergen_ids.includes(allergen.id)
-                          return (
-                            <button
-                              key={allergen.id}
-                              type="button"
-                              className={`ec-tdee-chip${selected ? ' is-selected' : ''}`}
-                              onClick={() => toggleAllergen(allergen.id)}
-                            >
-                              {allergen.name}
-                            </button>
-                          )
-                        })}
                       </div>
                     </div>
                   </div>
@@ -805,29 +757,6 @@ export function TdeeSurveyView() {
                           {result.macro.fat_pct}% calo
                         </div>
                       </div>
-                    </div>
-
-                    <div
-                      style={{
-                        marginTop: 14,
-                        paddingTop: 12,
-                        borderTop: '1px solid var(--ec-storefront-border)',
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        alignItems: 'center',
-                        gap: 6,
-                      }}
-                    >
-                      <span className="ec-meta-text">Lọc dị ứng đã lưu:</span>
-                      {result.input.allergen_ids.length === 0 ? (
-                        <span style={{ fontSize: 12.5, fontWeight: 600 }}>Không có</span>
-                      ) : (
-                        result.input.allergen_ids.map((id) => (
-                          <Tag key={id} bordered={false} color="orange" style={{ marginInlineEnd: 0 }}>
-                            {allergenNameMap.get(id) ?? 'Thực phẩm dị ứng'}
-                          </Tag>
-                        ))
-                      )}
                     </div>
                   </div>
                 </div>

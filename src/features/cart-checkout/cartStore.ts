@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { getMinSelectableDeliveryDate, toIsoDate } from '../meal-catalog/schedule'
 import type { PackageDetail } from '../meal-catalog'
+import { findNextUnlockedStartDate } from './api'
 
 export interface ShoppingCartItem {
   id: string
@@ -18,11 +18,69 @@ export interface ShoppingCartItem {
   added_at: string
 }
 
-const CART_ITEMS_STORAGE_KEY = 'eatclean_shopping_cart_items_v1'
+const LEGACY_CART_ITEMS_KEY = 'eatclean_shopping_cart_items_v1'
+const CART_BY_OWNER_STORAGE_KEY = 'eatclean_shopping_cart_by_owner_v2'
+const SESSION_STORAGE_KEY = 'eatclean_mock_session_v1'
+const DRAFT_SELECTION_KEY = 'eatclean_selected_plan_draft_v1'
 const CART_EVENT_NAME = 'eatclean:cart-updated'
 const DEFAULT_ZONE_ID = '01937002-0000-7000-8000-000000000001'
 
-function emitCartChanged(): void {
+function getActiveCartOwnerKey(): string {
+  if (typeof window === 'undefined') return 'guest'
+  try {
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY)
+    if (!raw) return 'guest'
+    const parsed = JSON.parse(raw) as { user?: { id?: string } }
+    if (parsed?.user?.id) {
+      return `user:${parsed.user.id}`
+    }
+  } catch {
+    // ignore
+  }
+  return 'guest'
+}
+
+function readAllCartsByOwner(): Record<string, ShoppingCartItem[]> {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(CART_BY_OWNER_STORAGE_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, ShoppingCartItem[]>
+      }
+    }
+    // One-time graceful migration from legacy flat cart storage
+    const legacyRaw = window.localStorage.getItem(LEGACY_CART_ITEMS_KEY)
+    if (legacyRaw) {
+      const legacyParsed = JSON.parse(legacyRaw) as unknown
+      if (Array.isArray(legacyParsed) && legacyParsed.length > 0) {
+        const ownerKey = getActiveCartOwnerKey()
+        const migrated: Record<string, ShoppingCartItem[]> = {
+          [ownerKey]: legacyParsed as ShoppingCartItem[],
+        }
+        window.localStorage.setItem(CART_BY_OWNER_STORAGE_KEY, JSON.stringify(migrated))
+        window.localStorage.removeItem(LEGACY_CART_ITEMS_KEY)
+        return migrated
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return {}
+}
+
+function writeAllCartsByOwner(map: Record<string, ShoppingCartItem[]>): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(CART_BY_OWNER_STORAGE_KEY, JSON.stringify(map))
+    emitCartChanged()
+  } catch {
+    // Ignore storage quota errors in mock mode
+  }
+}
+
+export function emitCartChanged(): void {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(CART_EVENT_NAME))
   }
@@ -30,24 +88,18 @@ function emitCartChanged(): void {
 
 export function readShoppingCart(): ShoppingCartItem[] {
   if (typeof window === 'undefined') return []
-  try {
-    const raw = window.localStorage.getItem(CART_ITEMS_STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as unknown
-    return Array.isArray(parsed) ? (parsed as ShoppingCartItem[]) : []
-  } catch {
-    return []
-  }
+  const ownerKey = getActiveCartOwnerKey()
+  const map = readAllCartsByOwner()
+  const list = map[ownerKey]
+  return Array.isArray(list) ? list : []
 }
 
 function writeShoppingCart(items: ShoppingCartItem[]): void {
   if (typeof window === 'undefined') return
-  try {
-    window.localStorage.setItem(CART_ITEMS_STORAGE_KEY, JSON.stringify(items))
-    emitCartChanged()
-  } catch {
-    // Ignore storage quota errors in mock mode
-  }
+  const ownerKey = getActiveCartOwnerKey()
+  const map = readAllCartsByOwner()
+  map[ownerKey] = items
+  writeAllCartsByOwner(map)
 }
 
 export function addPackageToCart(pkg: PackageDetail): ShoppingCartItem {
@@ -62,7 +114,7 @@ export function addPackageToCart(pkg: PackageDetail): ShoppingCartItem {
     kcal_min: pkg.kcal_min,
     kcal_max: pkg.kcal_max,
     image_url: pkg.image_url,
-    start_delivery_date: toIsoDate(getMinSelectableDeliveryDate(new Date())),
+    start_delivery_date: findNextUnlockedStartDate(new Date()),
     delivery_zone_id: DEFAULT_ZONE_ID,
     custom_count: 0,
     added_at: new Date().toISOString(),
@@ -85,15 +137,49 @@ export function removeShoppingCartItem(itemId: string): void {
   writeShoppingCart(current.filter((item) => item.id !== itemId))
 }
 
-export function clearShoppingCart(): void {
+/**
+ * When a CUSTOMER logs in or registers, merge any items added while browsing as guest
+ * into their personal cart (`user:<userId>`) and clear the guest bucket.
+ */
+export function mergeGuestCartToUser(userId: string): void {
+  if (typeof window === 'undefined') return
+  const map = readAllCartsByOwner()
+  const guestItems = Array.isArray(map.guest) ? map.guest : []
+  if (guestItems.length > 0) {
+    const userKey = `user:${userId}`
+    const existingUserItems = Array.isArray(map[userKey]) ? map[userKey] : []
+    const existingIds = new Set(existingUserItems.map((i) => i.id))
+    const merged = [...guestItems.filter((i) => !existingIds.has(i.id)), ...existingUserItems]
+    map[userKey] = merged
+    map.guest = []
+    writeAllCartsByOwner(map)
+    return
+  }
+  emitCartChanged()
+}
+
+/** Clear only the temporary draft selection on logout while keeping every user's saved cart intact. */
+export function clearDraftSelectionOnLogout(): void {
   if (typeof window === 'undefined') return
   try {
-    window.localStorage.removeItem(CART_ITEMS_STORAGE_KEY)
-    window.localStorage.removeItem('eatclean_selected_plan_draft_v1')
-    emitCartChanged()
+    window.localStorage.removeItem(DRAFT_SELECTION_KEY)
   } catch {
-    // Ignore storage errors
+    // ignore
   }
+  emitCartChanged()
+}
+
+export function clearShoppingCart(): void {
+  if (typeof window === 'undefined') return
+  const ownerKey = getActiveCartOwnerKey()
+  const map = readAllCartsByOwner()
+  map[ownerKey] = []
+  try {
+    window.localStorage.removeItem(DRAFT_SELECTION_KEY)
+  } catch {
+    // ignore
+  }
+  writeAllCartsByOwner(map)
 }
 
 export function useShoppingCart() {

@@ -153,10 +153,10 @@ export function AdminProductionPackingView({
       })
       if (res.passed) {
         message.success(res.message)
-        setQcBatch(null)
       } else {
         message.warning(res.message)
       }
+      setQcBatch(null)
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Lỗi ghi nhận QC')
     }
@@ -187,6 +187,10 @@ export function AdminProductionPackingView({
       if (mode === 'MISSING' && !wasMissing) {
         message.warning(
           `Đã báo thiếu hộp cho "${dishName}" — hệ thống đã tự mở hồ sơ hỗ trợ hoàn tiền cho CSKH.`,
+        )
+      } else if (wasMissing) {
+        message.info(
+          `Đã hủy đánh dấu thiếu hộp cho "${dishName}" và thu hồi hồ sơ hoàn tiền thiếu hộp liên quan.`,
         )
       }
     } catch (err) {
@@ -225,7 +229,7 @@ export function AdminProductionPackingView({
     } else {
       modal.confirm({
         title: 'Hủy đánh dấu báo thiếu hộp?',
-        content: `Bỏ đánh dấu thiếu hộp cho món "${item.dish_name}" (1 suất) trong túi ${packing.delivery_code}?`,
+        content: `Bỏ đánh dấu thiếu hộp cho món "${item.dish_name}" (1 suất) trong túi ${packing.delivery_code} và tự động thu hồi hồ sơ thiếu hộp (SHORTAGE) đang mở?`,
         okText: 'Đồng ý',
         cancelText: 'Giữ nguyên',
         onOk: () =>
@@ -253,17 +257,44 @@ export function AdminProductionPackingView({
       title: 'Món ăn & Lô nguyên liệu (FEFO)',
       key: 'dish',
       render: (_, r) => (
-        <div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <div style={{ fontWeight: 700 }}>{r.dish_name}</div>
           <div className="ec-meta-text tabular-nums">
             Lô đã xuất:{' '}
-            {r.material_lots
-              .map(
-                (l) =>
-                  `${l.lot_code} (${l.used_qty}${l.unit}${l.expiry_date ? ` · HSD ${formatDateVn(l.expiry_date)}` : ''})`,
-              )
-              .join(', ')}
+            {r.material_lots.length > 0
+              ? r.material_lots
+                  .map(
+                    (l) =>
+                      `${l.lot_code} (${l.used_qty}${l.unit}${l.expiry_date ? ` · HSD ${formatDateVn(l.expiry_date)}` : ''})`,
+                  )
+                  .join(', ')
+              : 'Chưa xuất lô nguyên liệu'}
           </div>
+          {r.customer_notes && r.customer_notes.length > 0 && (
+            <div
+              style={{
+                marginTop: 2,
+                padding: '6px 10px',
+                borderRadius: 8,
+                backgroundColor: '#fffbf2',
+                border: '1px solid #f0cfa0',
+                color: '#9A5B00',
+                fontSize: 12,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 2,
+              }}
+            >
+              {r.customer_notes.map((n, idx) => (
+                <div key={`${n.order_code}-${n.meal_slot}-${idx}`}>
+                  <strong>
+                    Lưu ý khách ({n.order_code} · {n.ship_to_name} · {MEAL_SLOT_LABEL[n.meal_slot]}):
+                  </strong>{' '}
+                  “{n.note}”
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       ),
     },
@@ -393,6 +424,9 @@ export function AdminProductionPackingView({
   const allPackingItemsHandled = Boolean(
     activePacking && activePacking.items.every((i) => i.is_checked || i.is_missing),
   )
+  const hasAtLeastOneCheckedItem = Boolean(
+    activePacking && activePacking.items.some((i) => i.is_checked),
+  )
   const selectedSlot = slots.find((s) => s.id === selectedSlotId) ?? null
   const isSelectedSlotFull = Boolean(
     selectedSlot && selectedSlot.used_bags >= selectedSlot.capacity_bags,
@@ -418,6 +452,8 @@ export function AdminProductionPackingView({
     }
     if (!allPackingItemsHandled)
       return 'Cần tick đủ mọi hộp hoặc đánh dấu báo thiếu trước khi hoàn tất đóng gói.'
+    if (!hasAtLeastOneCheckedItem)
+      return 'Chặn đóng gói: Tất cả món trong túi đều báo thiếu (0 hộp thực tế) — không thể đóng gói túi rỗng giao shipper.'
     if (!selectedSlot) return 'Vui lòng chọn kệ kho lạnh.'
     if (isSelectedSlotFull)
       return `Kệ kho lạnh "${selectedSlot.code}" đã đầy sức chứa (${selectedSlot.used_bags}/${selectedSlot.capacity_bags} túi).`
@@ -427,6 +463,7 @@ export function AdminProductionPackingView({
     isPacker,
     unreadyQcItems,
     allPackingItemsHandled,
+    hasAtLeastOneCheckedItem,
     selectedSlot,
     isSelectedSlotFull,
   ])
@@ -605,6 +642,18 @@ export function AdminProductionPackingView({
                               </span>
                             )}
                           </div>
+                          {p.order_note && (
+                            <div
+                              style={{
+                                marginTop: 4,
+                                fontSize: 11.5,
+                                fontWeight: 600,
+                                color: '#9A5B00',
+                              }}
+                            >
+                              Ghi chú bếp: {p.order_note}
+                            </div>
+                          )}
                         </article>
                       ))}
                     </div>
@@ -635,6 +684,21 @@ export function AdminProductionPackingView({
                           </div>
                           <StatusChip status={activePacking.delivery_status} />
                         </div>
+
+                        {activePacking.order_note && (
+                          <div
+                            style={{
+                              padding: '10px 12px',
+                              borderRadius: 10,
+                              backgroundColor: '#fffbf2',
+                              border: '1px solid #f0cfa0',
+                              color: '#9A5B00',
+                              fontSize: 13,
+                            }}
+                          >
+                            <strong>Ghi chú bếp / Dị ứng:</strong> {activePacking.order_note}
+                          </div>
+                        )}
 
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                           <div style={{ fontSize: 13, fontWeight: 700 }}>
@@ -757,7 +821,9 @@ export function AdminProductionPackingView({
                                 className="ec-meta-text"
                                 style={{
                                   color:
-                                    unreadyQcItems.length > 0 || !activePacking.tracking_code
+                                    unreadyQcItems.length > 0 ||
+                                    !activePacking.tracking_code ||
+                                    !hasAtLeastOneCheckedItem
                                       ? 'var(--ec-danger)'
                                       : 'var(--ec-warning)',
                                   fontWeight: 600,
@@ -1023,6 +1089,21 @@ export function AdminProductionPackingView({
                 <strong>Danh sách món ({p.items.length} hộp):</strong>{' '}
                 {p.items.map((i) => `[${MEAL_SLOT_LABEL[i.meal_slot]}] ${i.dish_name}`).join(' · ')}
               </div>
+              {p.order_note && (
+                <div
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 700,
+                    color: '#9A5B00',
+                    backgroundColor: '#fffbf2',
+                    border: '1px solid #f0cfa0',
+                    borderRadius: 8,
+                    padding: '6px 10px',
+                  }}
+                >
+                  Ghi chú bếp / Dị ứng: {p.order_note}
+                </div>
+              )}
             </div>
           ))}
         </div>

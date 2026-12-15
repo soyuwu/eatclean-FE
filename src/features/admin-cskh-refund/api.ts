@@ -1,6 +1,7 @@
 import { getMockTimeline } from '../../shared/admin/mockDates'
 import {
   ADMIN_STORAGE_KEYS,
+  DEMO_CUSTOMER_USER_ID,
   getCurrentMockSession,
   recomputeOrderCompletionByCode,
   syncAdminCaseAndRefundToCustomer,
@@ -45,6 +46,7 @@ function buildSeedConsultations(): ConsultationTicket[] {
       reply: null,
       created_at: `${tl.dayX}T08:20:00+07:00`,
       replied_at: null,
+      user_id: DEMO_CUSTOMER_USER_ID,
     },
     {
       id: 'cons-001',
@@ -56,6 +58,7 @@ function buildSeedConsultations(): ConsultationTicket[] {
         'Chào bạn, với mục tiêu giảm mỡ nhẹ và tập 3 buổi/tuần, gói FIT 3 (Trưa & Tối, 1.100–1.200 kcal) kết hợp bữa sáng nhẹ sẽ rất phù hợp. Nếu bạn muốn bếp lo trọn 3 bữa cả ngày có thể chọn gói FULL nhé!',
       created_at: `${tl.dayXMinus2}T09:15:00+07:00`,
       replied_at: `${tl.dayXMinus2}T09:42:00+07:00`,
+      user_id: DEMO_CUSTOMER_USER_ID,
     },
   ]
 }

@@ -12,15 +12,16 @@ import {
 } from 'antd'
 import dayjs from 'dayjs'
 import { Link, useNavigate, useParams } from 'react-router'
+import { isDeliveryDatePlanLocked } from '../../../shared/admin/mockSync'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import { formatDateVn, formatKcal, formatVnd } from '../../../shared/utils/format'
 import { useAuthSession } from '../../auth-account'
+import { findNextUnlockedStartDate } from '../../cart-checkout/api'
 import { useSubmitRefundAccount, useSupportCases } from '../../customer-support/hooks'
 import { VIETNAM_BANKS } from '../../customer-support/mock'
 import type { SupportCaseDetail } from '../../customer-support/types'
 import {
   buildFiveDaySchedule,
-  getMinSelectableDeliveryDate,
   isDeliveryDateDisabled,
   persistPlanSelection,
   useMealCatalog,
@@ -84,6 +85,11 @@ export function OrderDetailView() {
     return (supportCasesQuery.data ?? []).filter((c) => {
       if (c.order_code !== detail.order.order_code || c.status !== 'OPEN') return false
       const latestRefund = c.refunds[0]
+      const isPendingDeliveryFaultCheck =
+        c.case_type === 'DELIVERY_FAILED' &&
+        !c.reason_code &&
+        latestRefund?.status !== 'FAILED'
+      if (isPendingDeliveryFaultCheck) return false
       const missingBank = !c.refund_account_no && c.estimated_refund_amount > 0
       const failedRefund = latestRefund?.status === 'FAILED'
       return missingBank || failedRefund
@@ -96,9 +102,15 @@ export function OrderDetailView() {
     }
   }, [detail?.deliveries])
 
+  const allDeliveriesScheduled = Boolean(
+    detail && detail.deliveries.every((d) => d.status === 'SCHEDULED'),
+  )
+  const hasAlreadyRescheduled = Boolean(detail?.order.rescheduled_at)
   const canEditSchedule =
     Boolean(detail) &&
     detail!.order.status === 'CONFIRMED' &&
+    !hasAlreadyRescheduled &&
+    allDeliveriesScheduled &&
     isSameDayBeforeMidnight(detail!.order.placed_at, now)
 
   const previewSchedule = useMemo(() => {
@@ -109,6 +121,13 @@ export function OrderDetailView() {
   const hasUnpublishedScheduleDay = useMemo(
     () => previewSchedule.some((day) => !day.is_menu_published),
     [previewSchedule],
+  )
+  const hasLockedScheduleDay = useMemo(
+    () => previewSchedule.some((day) => isDeliveryDatePlanLocked(day.delivery_date)),
+    [previewSchedule],
+  )
+  const isSameStartDate = Boolean(
+    detail?.deliveries[0] && newStartDate === detail.deliveries[0].delivery_date,
   )
 
   const handleSaveSchedule = async () => {
@@ -147,13 +166,11 @@ export function OrderDetailView() {
 
   const handleReorder = () => {
     if (!detail) return
-    const nextStart = getMinSelectableDeliveryDate(new Date())
-    const iso = `${nextStart.getFullYear()}-${String(nextStart.getMonth() + 1).padStart(2, '0')}-${String(nextStart.getDate()).padStart(2, '0')}`
     persistPlanSelection({
       package_id: detail.order.package_id,
       package_code: detail.package_code,
       delivery_zone_id: detail.order.delivery_zone_id,
-      start_delivery_date: iso,
+      start_delivery_date: findNextUnlockedStartDate(new Date()),
       saved_at: new Date().toISOString(),
     })
     navigate(`/cart/customize?package=${encodeURIComponent(detail.package_code)}`)
@@ -170,6 +187,20 @@ export function OrderDetailView() {
 
   const handleConfirmCancelOrder = async () => {
     if (!detail) return
+    const isUnpaidOrder = detail.order.status === 'PLACED'
+    if (isUnpaidOrder) {
+      try {
+        await cancelOrderMutation.mutateAsync({
+          reason: cancelReason.trim() || undefined,
+        })
+        message.success('Đã hủy đơn hàng chưa thanh toán thành công.')
+        setCancelModalOpen(false)
+        setCancelReason('')
+      } catch (err) {
+        message.error(err instanceof Error ? err.message : 'Không thể hủy đơn hàng')
+      }
+      return
+    }
     const hasPartialBank =
       Boolean(cancelAccountNo.trim()) !== Boolean(cancelAccountName.trim())
     if (hasPartialBank) {
@@ -394,9 +425,10 @@ export function OrderDetailView() {
                   </div>
 
                   <p style={{ margin: 0, fontSize: 13, color: 'var(--ec-text-variant)' }}>
-                    Bạn có thể tự chọn lại ngày giao bắt đầu (chỉ Thứ 2 – Thứ 6,{' '}
-                    <strong>từ 3 ngày sau ngày đặt</strong>). Sau 23:59 hôm nay, lịch giao sẽ được
-                    khóa cứng.
+                    Bạn có thể tự chọn lại ngày giao bắt đầu tối đa <strong>1 lần</strong> (chỉ Thứ
+                    2 – Thứ 6, <strong>từ 3 ngày sau ngày đặt</strong>). Khi dời lịch sang tuần mới,
+                    thực đơn sẽ tự cập nhật theo tuần đã công bố. Sau 23:59 hôm nay, lịch giao sẽ
+                    được khóa cứng.
                   </p>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -409,12 +441,16 @@ export function OrderDetailView() {
                         if (isDeliveryDateDisabled(d.toDate(), new Date(detail.order.placed_at))) {
                           return true
                         }
+                        const candidateIso = d.format('YYYY-MM-DD')
+                        if (isDeliveryDatePlanLocked(candidateIso)) {
+                          return true
+                        }
                         if (weeklyMenus.length > 0) {
-                          const candidateSchedule = buildFiveDaySchedule(
-                            d.format('YYYY-MM-DD'),
-                            weeklyMenus,
+                          const candidateSchedule = buildFiveDaySchedule(candidateIso, weeklyMenus)
+                          return candidateSchedule.some(
+                            (day) =>
+                              !day.is_menu_published || isDeliveryDatePlanLocked(day.delivery_date),
                           )
-                          return candidateSchedule.some((day) => !day.is_menu_published)
                         }
                         return false
                       }}
@@ -425,13 +461,21 @@ export function OrderDetailView() {
                     <Button
                       type="primary"
                       size="large"
-                      disabled={hasUnpublishedScheduleDay}
+                      disabled={
+                        hasUnpublishedScheduleDay || hasLockedScheduleDay || isSameStartDate
+                      }
                       loading={updateScheduleMutation.isPending}
                       onClick={() => void handleSaveSchedule()}
                     >
-                      Lưu ngày giao mới
+                      Lưu ngày giao mới (1/1 lượt)
                     </Button>
                   </div>
+                  {hasLockedScheduleDay && (
+                    <div style={{ fontSize: 12, color: 'var(--ec-danger)', fontWeight: 600 }}>
+                      Lịch giao đang chọn có ngày đã bị khóa sổ chốt nhu cầu (LOCKED). Vui lòng chọn
+                      ngày bắt đầu khác.
+                    </div>
+                  )}
                   {hasUnpublishedScheduleDay && (
                     <div style={{ fontSize: 12, color: 'var(--ec-danger)', fontWeight: 600 }}>
                       Lịch 5 ngày giao đang chọn có ngày thuộc tuần chưa công bố thực đơn. Vui lòng
@@ -443,16 +487,33 @@ export function OrderDetailView() {
                 <section className="ec-schedule-locked-box">
                   <div>
                     <div style={{ fontSize: 14, fontWeight: 700 }}>
-                      Đã chốt lịch giao lúc 23:59 ngày đặt
+                      {detail.order.status === 'PLACED'
+                        ? 'Đơn đang chờ thanh toán VietQR'
+                        : hasAlreadyRescheduled
+                          ? 'Đã sử dụng 1/1 lượt đổi lịch giao'
+                          : !allDeliveriesScheduled
+                            ? 'Đã chốt kế hoạch lịch giao'
+                            : 'Đã chốt lịch giao lúc 23:59 ngày đặt'}
                     </div>
                     <div className="ec-meta-text">
-                      Đơn đặt ngày {formatDateVn(detail.order.placed_at)} — lịch giao 5 ngày đã được
-                      khóa để bếp chuẩn bị nguyên liệu và vận chuyển.
+                      {detail.order.status === 'PLACED'
+                        ? 'Vui lòng hoàn tất thanh toán VietQR để xác nhận đơn hàng và mở quyền điều chỉnh lịch giao trong ngày đặt.'
+                        : hasAlreadyRescheduled
+                          ? 'Mỗi đơn hàng chỉ hỗ trợ dời ngày bắt đầu giao tối đa 1 lần trước 23:59 ngày đặt.'
+                          : !allDeliveriesScheduled
+                            ? 'Đơn đã có lần giao được chốt kế hoạch nguyên liệu hoặc đang thực hiện — lịch giao 5 ngày đã được khóa.'
+                            : `Đơn đặt ngày ${formatDateVn(detail.order.placed_at)} — lịch giao 5 ngày đã được khóa để bếp chuẩn bị nguyên liệu và vận chuyển.`}
                     </div>
                   </div>
-                  <Button type="default" disabled>
-                    Đã khóa chỉnh sửa
-                  </Button>
+                  {detail.order.status === 'PLACED' ? (
+                    <Link to={`/checkout/${encodeURIComponent(detail.order.order_code)}`}>
+                      <Button type="primary">Thanh toán ngay</Button>
+                    </Link>
+                  ) : (
+                    <Button type="default" disabled>
+                      Đã khóa chỉnh sửa
+                    </Button>
+                  )}
                 </section>
               )}
 
@@ -463,8 +524,12 @@ export function OrderDetailView() {
                 {detail.deliveries.map((del) => {
                   const daysLeftToComplain = getComplaintDaysRemaining(del.delivery_date)
                   const hasOpenComplaint = Boolean(del.has_open_complaint)
+                  const isFullyClaimed = Boolean(del.is_fully_claimed)
                   const canComplain =
-                    del.status === 'DELIVERED' && daysLeftToComplain > 0 && !hasOpenComplaint
+                    del.status === 'DELIVERED' &&
+                    daysLeftToComplain > 0 &&
+                    !hasOpenComplaint &&
+                    !isFullyClaimed
 
                   return (
                     <article key={del.id} className="ec-delivery-card">
@@ -537,6 +602,45 @@ export function OrderDetailView() {
                             ))}
                           </div>
 
+                          {/* Add-on products inside this delivery */}
+                          {del.addons && del.addons.length > 0 && (
+                            <div
+                              style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 4,
+                                padding: '8px 10px',
+                                borderRadius: 10,
+                                backgroundColor: 'var(--ec-storefront-bg)',
+                                border: '1px solid var(--ec-storefront-border)',
+                              }}
+                            >
+                              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ec-primary)' }}>
+                                Sản phẩm dùng kèm ({del.addons.reduce((s, a) => s + a.quantity, 0)})
+                              </div>
+                              {del.addons.map((addon) => (
+                                <div
+                                  key={addon.id}
+                                  style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    gap: 8,
+                                    fontSize: 12.5,
+                                    color: 'var(--ec-text-variant)',
+                                  }}
+                                >
+                                  <span>
+                                    {addon.add_on_name} ×{' '}
+                                    <strong className="tabular-nums">{addon.quantity}</strong>
+                                  </span>
+                                  <strong className="tabular-nums" style={{ flexShrink: 0 }}>
+                                    {formatVnd(addon.unit_price * addon.quantity)}
+                                  </strong>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
                           {/* Saved Review Preview */}
                           {del.review && (
                             <div
@@ -594,6 +698,10 @@ export function OrderDetailView() {
                                 <Button size="small" type="default" disabled>
                                   Đang có khiếu nại chờ xử lý
                                 </Button>
+                              ) : isFullyClaimed ? (
+                                <Button size="small" type="default" disabled>
+                                  Đã xử lý khiếu nại
+                                </Button>
                               ) : (
                                 <Button size="small" type="default" disabled>
                                   Đã hết hạn khiếu nại 5 ngày
@@ -625,21 +733,96 @@ export function OrderDetailView() {
                 <div style={{ fontSize: 13, color: 'var(--ec-text-variant)' }}>
                   {detail.order.ship_to_address}
                 </div>
+                {detail.order.order_note && (
+                  <div
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      backgroundColor: '#fffbf2',
+                      border: '1px solid #f0cfa0',
+                      fontSize: 12.5,
+                      color: '#9A5B00',
+                    }}
+                  >
+                    <strong>Ghi chú bếp / Dị ứng:</strong> {detail.order.order_note}
+                  </div>
+                )}
                 <div
                   style={{
                     paddingTop: 10,
                     borderTop: '1px solid var(--ec-storefront-border)',
                     display: 'flex',
-                    justifyContent: 'space-between',
-                    fontSize: 14,
+                    flexDirection: 'column',
+                    gap: 6,
+                    fontSize: 13,
                   }}
                 >
-                  <span>Tổng đã thanh toán</span>
-                  <strong className="tabular-nums" style={{ color: 'var(--ec-primary)' }}>
-                    {formatVnd(detail.total_paid_amount)}
-                  </strong>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span className="ec-meta-text">Giá gói 5 ngày</span>
+                    <span className="tabular-nums">{formatVnd(detail.order.package_price)}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span className="ec-meta-text">Phí giao (5 lần)</span>
+                    <span className="tabular-nums">
+                      {formatVnd(detail.deliveries.reduce((sum, d) => sum + d.delivery_fee, 0))}
+                    </span>
+                  </div>
+                  {detail.deliveries.some((d) => (d.addons?.length ?? 0) > 0) && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span className="ec-meta-text">Sản phẩm dùng kèm</span>
+                      <span className="tabular-nums">
+                        {formatVnd(
+                          detail.deliveries.reduce(
+                            (sum, d) =>
+                              sum +
+                              (d.addons ?? []).reduce((s, a) => s + a.unit_price * a.quantity, 0),
+                            0,
+                          ),
+                        )}
+                      </span>
+                    </div>
+                  )}
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: 14,
+                      paddingTop: 6,
+                      borderTop: '1px dashed var(--ec-storefront-border)',
+                    }}
+                  >
+                    <span>
+                      {detail.order.status === 'PLACED' ? 'Tổng cần thanh toán' : 'Tổng đã thanh toán'}
+                    </span>
+                    <strong className="tabular-nums" style={{ color: 'var(--ec-primary)' }}>
+                      {formatVnd(detail.total_paid_amount)}
+                    </strong>
+                  </div>
                 </div>
               </div>
+
+              {detail.order.status === 'PLACED' && (
+                <div
+                  className="ec-delivery-card"
+                  style={{
+                    borderColor: '#f0cfa0',
+                    backgroundColor: '#fffbf2',
+                  }}
+                >
+                  <h2 className="ec-section-title" style={{ color: '#9A5B00' }}>
+                    Đơn đang chờ thanh toán VietQR
+                  </h2>
+                  <p className="ec-meta-text" style={{ margin: 0, lineHeight: '19px' }}>
+                    Đơn hàng sẽ được xác nhận ngay sau khi chuyển khoản. Nếu mã QR cũ đã hết hạn 15
+                    phút, bạn có thể tạo lại mã mới trực tiếp tại trang thanh toán.
+                  </p>
+                  <Link to={`/checkout/${encodeURIComponent(detail.order.order_code)}`}>
+                    <Button type="primary" size="large" block>
+                      Tiếp tục thanh toán VietQR
+                    </Button>
+                  </Link>
+                </div>
+              )}
 
               {orderCasesNeedingBank.length > 0 && (
                 <div
@@ -688,9 +871,11 @@ export function OrderDetailView() {
                 <div className="ec-delivery-card">
                   <h2 className="ec-section-title">Hủy đơn hàng</h2>
                   <p className="ec-meta-text" style={{ margin: 0, lineHeight: '19px' }}>
-                    {cancelEligibility.canCancel
-                      ? 'Bạn có thể hủy cả đơn (hoàn 100%) trước 23:59 của 3 ngày trước lần giao đầu tiên.'
-                      : cancelEligibility.reason}
+                    {detail.order.status === 'PLACED'
+                      ? 'Đơn hàng chưa thanh toán — bạn có thể hủy ngay lập tức mà không phát sinh giao dịch hoàn tiền.'
+                      : cancelEligibility.canCancel
+                        ? 'Bạn có thể hủy cả đơn (hoàn 100%) trước 23:59 của 3 ngày trước lần giao đầu tiên.'
+                        : cancelEligibility.reason}
                   </p>
                   <Button
                     danger
@@ -704,9 +889,11 @@ export function OrderDetailView() {
                 </div>
               )}
 
-              <Button type="primary" size="large" block onClick={handleReorder}>
-                Đặt lại gói này
-              </Button>
+              {detail.order.status !== 'PLACED' && (
+                <Button type="primary" size="large" block onClick={handleReorder}>
+                  Đặt lại gói này
+                </Button>
+              )}
             </aside>
           </div>
 
@@ -759,9 +946,18 @@ export function OrderDetailView() {
           >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 8 }}>
               <div className="ec-meta-text">
-                Toàn bộ 5 lần giao sẽ bị hủy và yêu cầu hoàn tiền{' '}
-                <strong>100% ({formatVnd(detail.total_paid_amount)})</strong> sẽ được chuyển sang bộ
-                phận CSKH.
+                {detail.order.status === 'PLACED' ? (
+                  <>
+                    Đơn hàng chưa thanh toán sẽ được hủy ngay lập tức (không phát sinh yêu cầu hoàn
+                    tiền).
+                  </>
+                ) : (
+                  <>
+                    Toàn bộ 5 lần giao sẽ bị hủy và yêu cầu hoàn tiền{' '}
+                    <strong>100% ({formatVnd(detail.total_paid_amount)})</strong> sẽ được chuyển
+                    sang bộ phận CSKH.
+                  </>
+                )}
               </div>
               <Input.TextArea
                 rows={2}
@@ -769,37 +965,39 @@ export function OrderDetailView() {
                 onChange={(e) => setCancelReason(e.target.value)}
                 placeholder="Lý do hủy đơn (không bắt buộc)..."
               />
-              <div
-                style={{
-                  padding: 12,
-                  borderRadius: 10,
-                  backgroundColor: 'var(--ec-storefront-bg)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                }}
-              >
-                <div style={{ fontSize: 13, fontWeight: 700 }}>
-                  Tài khoản nhận hoàn tiền (có thể bổ sung sau ở trang Hỗ trợ)
+              {detail.order.status !== 'PLACED' && (
+                <div
+                  style={{
+                    padding: 12,
+                    borderRadius: 10,
+                    backgroundColor: 'var(--ec-storefront-bg)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ fontSize: 13, fontWeight: 700 }}>
+                    Tài khoản nhận hoàn tiền (có thể bổ sung sau ở trang Hỗ trợ)
+                  </div>
+                  <Select
+                    value={cancelBankBin}
+                    onChange={(val: string) => setCancelBankBin(val)}
+                    options={VIETNAM_BANKS.map((b) => ({ value: b.bank_bin, label: b.label }))}
+                    placeholder="Chọn ngân hàng"
+                  />
+                  <Input
+                    className="tabular-nums"
+                    value={cancelAccountNo}
+                    onChange={(e) => setCancelAccountNo(e.target.value)}
+                    placeholder="Số tài khoản ngân hàng"
+                  />
+                  <Input
+                    value={cancelAccountName}
+                    onChange={(e) => setCancelAccountName(e.target.value.toUpperCase())}
+                    placeholder="TÊN CHỦ TÀI KHOẢN (KHÔNG DẤU)"
+                  />
                 </div>
-                <Select
-                  value={cancelBankBin}
-                  onChange={(val: string) => setCancelBankBin(val)}
-                  options={VIETNAM_BANKS.map((b) => ({ value: b.bank_bin, label: b.label }))}
-                  placeholder="Chọn ngân hàng"
-                />
-                <Input
-                  className="tabular-nums"
-                  value={cancelAccountNo}
-                  onChange={(e) => setCancelAccountNo(e.target.value)}
-                  placeholder="Số tài khoản ngân hàng"
-                />
-                <Input
-                  value={cancelAccountName}
-                  onChange={(e) => setCancelAccountName(e.target.value.toUpperCase())}
-                  placeholder="TÊN CHỦ TÀI KHOẢN (KHÔNG DẤU)"
-                />
-              </div>
+              )}
             </div>
           </Modal>
 

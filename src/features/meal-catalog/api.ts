@@ -24,7 +24,7 @@ export interface SelectedPlanDraft {
   saved_at: string
 }
 
-function buildEffectiveMockCatalog(): MealCatalogResponse {
+export function buildEffectiveMockCatalog(): MealCatalogResponse {
   const base = buildMockCatalog()
   const adminCatalog = readAdminCatalogIfPresent()
   if (!adminCatalog) return base

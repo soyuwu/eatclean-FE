@@ -20,8 +20,12 @@ export function useRunManualCutoff(delivery_date: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: adminPlanningKeys.byDate(delivery_date) })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'procurement-inventory'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'production-packing'] })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'delivery-dispatch'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'orders'] })
+      void queryClient.invalidateQueries({ queryKey: ['my-orders'] })
+      void queryClient.invalidateQueries({ queryKey: ['checkout'] })
     },
   })
 }

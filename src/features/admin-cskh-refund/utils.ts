@@ -15,6 +15,13 @@ export function evaluateAdminOrderCancelEligibility(
   if (record.order.status === 'CANCELLED') {
     return { canCancel: false, reason: 'Đơn hàng này đã bị hủy trước đó.', deadlineLabel: null }
   }
+  if (record.order.status === 'PLACED') {
+    return {
+      canCancel: false,
+      reason: 'Đơn hàng chưa thanh toán (Chờ thanh toán) — không phát sinh hoàn tiền.',
+      deadlineLabel: null,
+    }
+  }
   if (record.order.status !== 'CONFIRMED') {
     return {
       canCancel: false,

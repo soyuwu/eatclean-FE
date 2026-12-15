@@ -2,6 +2,7 @@ import { getMockTimeline } from '../../shared/admin/mockDates'
 import {
   ADMIN_STORAGE_KEYS,
   DEMO_CUSTOMER_PROFILE_ID,
+  DEMO_CUSTOMER_USER_ID,
   STOREFRONT_STORAGE_KEYS,
   getCurrentMockSession,
   getCustomerProfileIdForUser,
@@ -47,6 +48,7 @@ function buildSeedConsultations(): ConsultationTicket[] {
       reply: null,
       created_at: `${tl.dayX}T08:20:00+07:00`,
       replied_at: null,
+      user_id: DEMO_CUSTOMER_USER_ID,
     },
     {
       id: 'cons-001',
@@ -58,6 +60,7 @@ function buildSeedConsultations(): ConsultationTicket[] {
         'Chào bạn, với mục tiêu giảm mỡ nhẹ và tập 3 buổi/tuần, gói FIT 3 (Trưa & Tối, 1.100–1.200 kcal) kết hợp bữa sáng nhẹ sẽ rất phù hợp. Nếu bạn muốn bếp lo trọn 3 bữa cả ngày có thể chọn gói FULL nhé!',
       created_at: `${tl.dayXMinus2}T09:15:00+07:00`,
       replied_at: `${tl.dayXMinus2}T09:42:00+07:00`,
+      user_id: DEMO_CUSTOMER_USER_ID,
     },
   ]
 }
@@ -112,6 +115,68 @@ export async function getSupportCases(signal?: AbortSignal): Promise<SupportCase
   return apiRequest<SupportCaseDetail[]>('/support-cases/me', { signal })
 }
 
+function getItemClaimInfo(
+  cases: SupportCaseDetail[],
+  deliveryId: string,
+  deliveryCode: string,
+  orderItemId: string,
+  itemName: string,
+): { claimed: boolean; reason?: string } {
+  for (const c of cases) {
+    const matchesDelivery =
+      c.order_delivery_id === deliveryId ||
+      (Boolean(deliveryCode) && c.delivery_code === deliveryCode)
+    if (!matchesDelivery) continue
+
+    if (
+      c.case_type === 'DELIVERY_FAILED' &&
+      c.status !== 'REJECTED' &&
+      c.reason_code !== 'CUSTOMER_ABSENT' &&
+      (c.status === 'RESOLVED' ||
+        c.refunds.some(
+          (r) => r.status === 'PENDING' || r.status === 'PROCESSING' || r.status === 'SUCCEEDED',
+        ))
+    ) {
+      return {
+        claimed: true,
+        reason: `Lần giao đã có hồ sơ hoàn tiền (${c.case_code})`,
+      }
+    }
+
+    const itemMatched = c.items.some(
+      (ci) =>
+        ci.order_item_id === orderItemId ||
+        ci.item_name.trim().toLowerCase() === itemName.trim().toLowerCase(),
+    )
+    if (!itemMatched) continue
+
+    if (c.status === 'REJECTED' && c.case_type === 'COMPLAINT') {
+      return {
+        claimed: true,
+        reason: `Đã bị từ chối khiếu nại (${c.case_code})`,
+      }
+    }
+
+    const hasRefundedOrActive =
+      c.status === 'OPEN' ||
+      c.status === 'RESOLVED' ||
+      c.refunds.some(
+        (r) => r.status === 'PENDING' || r.status === 'PROCESSING' || r.status === 'SUCCEEDED',
+      )
+    if (!hasRefundedOrActive) continue
+
+    const isRefunded =
+      c.status === 'RESOLVED' || c.refunds.some((r) => r.status === 'SUCCEEDED')
+    return {
+      claimed: true,
+      reason: isRefunded
+        ? `Đã hoàn tiền (${c.case_code})`
+        : `Đang xử lý hoàn tiền (${c.case_code})`,
+    }
+  }
+  return { claimed: false }
+}
+
 export async function getComplaintEligibleDeliveries(
   signal?: AbortSignal,
 ): Promise<ComplaintEligibleDelivery[]> {
@@ -138,6 +203,20 @@ export async function getComplaintEligibleDeliveries(
         result.push({
           ...del,
           has_open_complaint: hasOpenComplaintFor(del.order_delivery_id),
+          items: del.items.map((item) => {
+            const claim = getItemClaimInfo(
+              cases,
+              del.order_delivery_id,
+              del.delivery_code,
+              item.order_item_id,
+              item.name,
+            )
+            return {
+              ...item,
+              already_claimed: claim.claimed,
+              claimed_reason: claim.reason,
+            }
+          }),
         })
       }
     }
@@ -154,6 +233,32 @@ export async function getComplaintEligibleDeliveries(
         seenIds.add(del.id)
         const totalMainDishes = ord.deliveries.reduce((sum, d) => sum + d.meals.length, 0) || 10
         const unitPrice = Math.round(ord.order.package_price / totalMainDishes)
+        const dishOptions = del.meals.map((m) => {
+          const claim = getItemClaimInfo(cases, del.id, del.delivery_code, m.id, m.dish_name)
+          return {
+            order_item_id: m.id,
+            meal_slot: m.meal_slot,
+            item_type: 'DISH' as const,
+            name: m.dish_name,
+            max_quantity: 1,
+            unit_price: unitPrice,
+            already_claimed: claim.claimed,
+            claimed_reason: claim.reason,
+          }
+        })
+        const addonOptions = (del.addons ?? []).map((a) => {
+          const claim = getItemClaimInfo(cases, del.id, del.delivery_code, a.id, a.add_on_name)
+          return {
+            order_item_id: a.id,
+            meal_slot: 'LUNCH' as const,
+            item_type: 'ADDON' as const,
+            name: a.add_on_name,
+            max_quantity: a.quantity,
+            unit_price: a.unit_price,
+            already_claimed: claim.claimed,
+            claimed_reason: claim.reason,
+          }
+        })
         result.push({
           order_id: ord.order.id,
           order_code: ord.order.order_code,
@@ -166,14 +271,7 @@ export async function getComplaintEligibleDeliveries(
           total_main_dishes: totalMainDishes,
           days_remaining: computeDaysRemaining(del.delivery_date),
           has_open_complaint: hasOpenComplaintFor(del.id),
-          items: del.meals.map((m) => ({
-            order_item_id: m.id,
-            meal_slot: m.meal_slot,
-            item_type: 'DISH',
-            name: m.dish_name,
-            max_quantity: 1,
-            unit_price: unitPrice,
-          })),
+          items: [...dishOptions, ...addonOptions],
         })
       }
     }
@@ -213,7 +311,21 @@ export async function submitComplaint(
       throw new Error('Lần giao này đang có một yêu cầu khiếu nại chờ xử lý.')
     }
 
-    const resolvedPayment = resolveOrderPaymentInfo(payload.order_code)
+    for (const item of payload.items) {
+      const claim = getItemClaimInfo(
+        cases,
+        payload.order_delivery_id,
+        payload.delivery_code,
+        item.order_item_id,
+        item.item_name,
+      )
+      if (claim.claimed) {
+        throw new Error(
+          `Món "${item.item_name}" đã được giải quyết hoặc đang có hồ sơ hoàn tiền (${claim.reason ?? 'trùng món'}) — không thể gửi khiếu nại lại.`,
+        )
+      }
+    }
+
     const estimatedAmount = payload.items.reduce(
       (sum, item) => sum + item.unit_price * item.quantity,
       0,
@@ -221,6 +333,8 @@ export async function submitComplaint(
     const caseId = `01937600-0000-7000-8000-${Date.now().toString().slice(-12)}`
     const nowIso = new Date().toISOString()
 
+    // NOTE: Do NOT create a PENDING refund on customer submission.
+    // CSKH must verify photo evidence in /admin/support and accept the complaint before creating a payout for Admin approval.
     const newCase: SupportCaseDetail = {
       id: caseId,
       case_code: generateCode('KN'),
@@ -250,25 +364,7 @@ export async function submitComplaint(
         item_type: item.item_type,
         unit_price: item.unit_price,
       })),
-      refunds: [
-        {
-          id: `01937602-0000-7000-8000-${Date.now().toString().slice(-12)}`,
-          support_case_id: caseId,
-          payment_id: resolvedPayment.payment_id,
-          refund_code: generateCode('RF'),
-          amount: estimatedAmount,
-          bank_bin: payload.refund_bank_bin,
-          account_no: payload.refund_account_no.trim(),
-          account_name: payload.refund_account_name.trim().toUpperCase(),
-          payos_payout_id: null,
-          status: 'PENDING',
-          failure_reason: null,
-          approved_by_user_id: null,
-          created_at: nowIso,
-          approved_at: null,
-          refunded_at: null,
-        },
-      ],
+      refunds: [],
     }
 
     saveMockSupportCases([newCase, ...cases])
@@ -295,6 +391,32 @@ export async function submitRefundAccount(
     const nextCases = cases.map((c) => {
       if (c.id !== payload.support_case_id) return c
       const resolvedPayment = resolveOrderPaymentInfo(c.order_code)
+
+      // Only create a PENDING refund automatically when eligibility is already confirmed:
+      // - SHORTAGE / CANCEL_ADJUST
+      // - Retrying a previously FAILED payout
+      // - DELIVERY_FAILED after CSKH verified CARRIER_FAULT or KITCHEN_FAULT
+      // Never auto-create a refund for an unverified DELIVERY_FAILED or unverified COMPLAINT!
+      const hasRetryableFailedRefund = c.refunds.some((r) => r.status === 'FAILED')
+      const isVerifiedDeliveryFailed =
+        c.case_type === 'DELIVERY_FAILED' &&
+        (c.reason_code === 'CARRIER_FAULT' || c.reason_code === 'KITCHEN_FAULT')
+      const shouldCreatePendingRefund =
+        c.case_type === 'SHORTAGE' ||
+        c.case_type === 'CANCEL_ADJUST' ||
+        isVerifiedDeliveryFailed ||
+        hasRetryableFailedRefund
+
+      if (!shouldCreatePendingRefund) {
+        updatedCase = {
+          ...c,
+          refund_bank_bin: payload.refund_bank_bin,
+          refund_account_no: payload.refund_account_no.trim(),
+          refund_account_name: payload.refund_account_name.trim().toUpperCase(),
+        }
+        return updatedCase
+      }
+
       const newRefund: Refund = {
         id: `01937602-0000-7000-8000-${Date.now().toString().slice(-12)}`,
         support_case_id: c.id,
@@ -334,7 +456,7 @@ export async function submitRefundAccount(
       return updatedCase
     })
 
-    if (!updatedCase || !createdRefund) {
+    if (!updatedCase) {
       throw new Error('Không tìm thấy yêu cầu hỗ trợ cần cập nhật tài khoản.')
     }
     saveMockSupportCases(nextCases)
@@ -358,7 +480,16 @@ export async function submitRefundAccount(
 export async function getConsultations(signal?: AbortSignal): Promise<ConsultationTicket[]> {
   if (isMockEnabled()) {
     await mockDelay(180, signal)
-    return readOrSeed<ConsultationTicket[]>(CONSULTATIONS_STORAGE_KEY, buildSeedConsultations)
+    const session = getCurrentMockSession()
+    if (!session) return []
+    const all = readOrSeed<ConsultationTicket[]>(CONSULTATIONS_STORAGE_KEY, buildSeedConsultations)
+    // Legacy untagged seed tickets (cons-001 / cons-002) belong strictly to Demo Customer
+    return all.filter((ticket) => {
+      const ownerId =
+        ticket.user_id ??
+        (ticket.id === 'cons-001' || ticket.id === 'cons-002' ? DEMO_CUSTOMER_USER_ID : null)
+      return ownerId === session.user.id
+    })
   }
   return apiRequest<ConsultationTicket[]>('/consultations/me', { signal })
 }
@@ -368,11 +499,14 @@ export async function createConsultation(
 ): Promise<ConsultationTicket> {
   if (isMockEnabled()) {
     await mockDelay(220)
+    const session = getCurrentMockSession()
+    if (!session) {
+      throw new Error('Vui lòng đăng nhập tài khoản để gửi câu hỏi tư vấn cho CSKH.')
+    }
     const trimmed = payload.question.trim()
     if (trimmed.length < 8) {
       throw new Error('Vui lòng nhập nội dung câu hỏi tối thiểu 8 ký tự.')
     }
-    const session = getCurrentMockSession()
     const current = readOrSeed<ConsultationTicket[]>(
       CONSULTATIONS_STORAGE_KEY,
       buildSeedConsultations,
@@ -386,7 +520,7 @@ export async function createConsultation(
       reply: null,
       created_at: new Date().toISOString(),
       replied_at: null,
-      user_id: session?.user.id ?? null,
+      user_id: session.user.id,
     }
     safeWrite(CONSULTATIONS_STORAGE_KEY, [nextTicket, ...current])
     return nextTicket

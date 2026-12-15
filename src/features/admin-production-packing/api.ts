@@ -1,6 +1,7 @@
 import {
   ADMIN_STORAGE_KEYS,
   getCurrentMockSession,
+  revokePackingShortageSupportCase,
   syncPackingCompletedToDispatch,
   syncPackingShortageToSupportCase,
 } from '../../shared/admin/mockSync'
@@ -131,15 +132,25 @@ export async function recordBatchQc(
     targetBatch.qc_note = payload.qc_note.trim() || null
 
     if (payload.core_temp_c > 5.0) {
+      targetBatch.status = 'IN_PROGRESS'
+      targetBatch.cooked_at = null
+      targetBatch.expiry_date = null
       saveAllByDate(all)
       return {
         passed: false,
-        message: `Nhiệt độ lõi ${payload.core_temp_c}°C vượt ngưỡng an toàn (≤ 5.0°C). Cần làm lạnh nhanh thêm rồi nhập lại.`,
+        message: `Nhiệt độ lõi ${payload.core_temp_c}°C vượt ngưỡng an toàn (≤ 5.0°C). Mẻ đã chuyển về "Đang nấu" (chưa đạt QC), khóa in nhãn và chia suất — cần làm lạnh nhanh thêm rồi nhập lại.`,
       }
     }
 
     const now = new Date()
-    const shelfExp = new Date(now.getTime() + targetBatch.shelf_life_days * 86400000)
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    // Kitchen cooks on X - 1 for delivery date X; if QC is recorded ahead of time for a future delivery date X,
+    // calculate shelf-life expiry from max(today, X - 1) while still strictly bounding by material_lots expiry dates.
+    const deliveryDateObj = new Date(`${targetBatch.delivery_date}T00:00:00`)
+    const scheduledCookDate = new Date(deliveryDateObj.getTime() - 86400000)
+    const scheduledCookIso = `${scheduledCookDate.getFullYear()}-${String(scheduledCookDate.getMonth() + 1).padStart(2, '0')}-${String(scheduledCookDate.getDate()).padStart(2, '0')}`
+    const cookBaseDate = scheduledCookIso > todayIso ? scheduledCookDate : now
+    const shelfExp = new Date(cookBaseDate.getTime() + targetBatch.shelf_life_days * 86400000)
     const shelfExpIso = `${shelfExp.getFullYear()}-${String(shelfExp.getMonth() + 1).padStart(2, '0')}-${String(shelfExp.getDate()).padStart(2, '0')}`
 
     // Always bound expiry_date by min(now + shelf_life_days, ...material_lots.expiry_date)
@@ -188,6 +199,9 @@ export async function markBatchPortioned(batch_id: string): Promise<void> {
       }
     }
     if (!found) throw new Error('Không tìm thấy mẻ nấu.')
+    if (found.status !== 'QC_PASSED' || found.core_temp_c === null || found.core_temp_c > 5.0) {
+      throw new Error('Chỉ mẻ đã đạt chuẩn QC (nhiệt độ lõi ≤ 5.0°C) mới được chuyển chia suất.')
+    }
     if (found.expiry_date && found.expiry_date < found.delivery_date) {
       throw new Error('Không thể chuyển chia suất cho mẻ có hạn sử dụng sớm hơn ngày giao.')
     }
@@ -217,11 +231,23 @@ export async function togglePackingItem(
     const item = targetPacking?.items.find((i) => i.id === item_id)
     if (!targetPacking || !item) throw new Error('Không tìm thấy món trong checklist.')
     if (mode === 'CHECK') {
+      if (!item.is_checked && item.is_missing) {
+        const revoked = revokePackingShortageSupportCase(targetPacking, item)
+        if (revoked.blockedReason) {
+          throw new Error(revoked.blockedReason)
+        }
+      }
       item.is_checked = !item.is_checked
       if (item.is_checked) item.is_missing = false
     } else {
-      item.is_missing = !item.is_missing
       if (item.is_missing) {
+        const revoked = revokePackingShortageSupportCase(targetPacking, item)
+        if (revoked.blockedReason) {
+          throw new Error(revoked.blockedReason)
+        }
+        item.is_missing = false
+      } else {
+        item.is_missing = true
         item.is_checked = false
         syncPackingShortageToSupportCase(targetPacking, item)
       }
@@ -261,6 +287,12 @@ export async function completeOrderPacking(payload: CompletePackingPayload): Pro
     const unhandled = packing.items.some((i) => !i.is_checked && !i.is_missing)
     if (unhandled) {
       throw new Error('Cần tick đủ hộp hoặc đánh dấu báo thiếu trước khi hoàn tất đóng gói.')
+    }
+    const checkedCount = packing.items.filter((i) => i.is_checked).length
+    if (checkedCount === 0) {
+      throw new Error(
+        'Chặn đóng gói: Tất cả món trong túi đều báo thiếu (0 hộp thực tế) — không thể đóng gói túi rỗng giao shipper.',
+      )
     }
     const slot = targetDay.cold_storage_slots.find((s) => s.id === payload.cold_storage_slot_id)
     if (!slot) throw new Error('Không tìm thấy kệ kho lạnh được chọn.')
