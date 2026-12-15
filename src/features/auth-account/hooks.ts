@@ -1,5 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { clearShoppingCart } from '../cart-checkout/cartStore'
+import {
+  clearDraftSelectionOnLogout,
+  emitCartChanged,
+  mergeGuestCartToUser,
+} from '../cart-checkout/cartStore'
 import {
   createAddress,
   deleteAddress,
@@ -62,7 +66,13 @@ export function useLogin() {
   return useMutation({
     mutationFn: (payload: LoginRequest) => login(payload),
     onSuccess: (session) => {
+      if (session.role.code === 'CUSTOMER') {
+        mergeGuestCartToUser(session.user.id)
+      } else {
+        emitCartChanged()
+      }
       queryClient.setQueryData(authAccountKeys.session, session)
+      queryClient.removeQueries({ queryKey: ['checkout'] })
       void queryClient.invalidateQueries({ queryKey: authAccountKeys.overview })
       void queryClient.invalidateQueries({ queryKey: ['tdee'] })
       void queryClient.invalidateQueries({ queryKey: ['cart'] })
@@ -78,7 +88,9 @@ export function useRegister() {
   return useMutation({
     mutationFn: (payload: RegisterRequest) => register(payload),
     onSuccess: (session) => {
+      mergeGuestCartToUser(session.user.id)
       queryClient.setQueryData(authAccountKeys.session, session)
+      queryClient.removeQueries({ queryKey: ['checkout'] })
       void queryClient.invalidateQueries({ queryKey: authAccountKeys.overview })
       void queryClient.invalidateQueries({ queryKey: ['tdee'] })
       void queryClient.invalidateQueries({ queryKey: ['cart'] })
@@ -100,7 +112,7 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => logout(),
     onSuccess: () => {
-      clearShoppingCart()
+      clearDraftSelectionOnLogout()
       queryClient.setQueryData(authAccountKeys.session, null)
       queryClient.setQueryData(authAccountKeys.overview, null)
       queryClient.removeQueries({ queryKey: ['my-orders'] })

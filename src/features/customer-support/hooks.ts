@@ -69,10 +69,11 @@ export function useSubmitRefundAccount() {
   })
 }
 
-export function useConsultations() {
+export function useConsultations(enabled = true) {
   return useQuery({
     queryKey: customerSupportKeys.consultations,
     queryFn: ({ signal }) => getConsultations(signal),
+    enabled,
   })
 }
 

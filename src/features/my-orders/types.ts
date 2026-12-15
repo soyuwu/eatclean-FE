@@ -40,12 +40,21 @@ export interface DeliveryMealPreview {
   kcal: number
 }
 
+export interface DeliveryAddonPreview {
+  id: string
+  add_on_name: string
+  quantity: number
+  unit_price: number
+}
+
 export interface DeliveryDetailItem extends OrderDelivery {
   shipment: Shipment | null
   review: Review | null
   meals: DeliveryMealPreview[]
+  addons?: DeliveryAddonPreview[]
   support_note?: string
   has_open_complaint?: boolean
+  is_fully_claimed?: boolean
 }
 
 export interface CustomerOrderDetail {

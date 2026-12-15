@@ -11,13 +11,12 @@ export interface SwapDishDrawerProps {
   dayLabel: string
   currentDishId: string | null
   candidates: DishDetail[]
-  declaredAllergenIds: string[]
   remainingSwaps: number
   isFillingEmptySlot: boolean
   onConfirmSwap: (dish: DishDetail) => void
 }
 
-type SwapFilter = 'ALL' | 'NO_ALLERGEN' | 'HIGH_PROTEIN' | 'LOW_KCAL'
+type SwapFilter = 'ALL' | 'HIGH_PROTEIN' | 'LOW_KCAL'
 
 const MEAL_SLOT_LABEL: Record<MealSlot, string> = {
   BREAKFAST: 'Bữa sáng',
@@ -32,7 +31,6 @@ export function SwapDishDrawer({
   dayLabel,
   currentDishId,
   candidates,
-  declaredAllergenIds,
   remainingSwaps,
   isFillingEmptySlot,
   onConfirmSwap,
@@ -45,13 +43,11 @@ export function SwapDishDrawer({
     const keyword = search.trim().toLowerCase()
     return candidates.filter((dish) => {
       if (keyword && !dish.name.toLowerCase().includes(keyword)) return false
-      const hasAllergen = dish.allergens.some((a) => declaredAllergenIds.includes(a.id))
-      if (filter === 'NO_ALLERGEN' && hasAllergen) return false
       if (filter === 'HIGH_PROTEIN' && dish.protein_g < 35) return false
       if (filter === 'LOW_KCAL' && dish.kcal > 450) return false
       return true
     })
-  }, [candidates, search, filter, declaredAllergenIds])
+  }, [candidates, search, filter])
 
   const selectedDish = useMemo(
     () => candidates.find((d) => d.id === selectedDishId) ?? null,
@@ -117,7 +113,6 @@ export function SwapDishDrawer({
           {(
             [
               ['ALL', 'Tất cả'],
-              ['NO_ALLERGEN', 'Không chất dị ứng'],
               ['HIGH_PROTEIN', 'Giàu đạm'],
               ['LOW_KCAL', 'Ít calo'],
             ] as const
@@ -138,9 +133,6 @@ export function SwapDishDrawer({
           {filteredCandidates.map((dish) => {
             const isSelected = selectedDishId === dish.id
             const isCurrent = dish.id === currentDishId
-            const matchedAllergens = dish.allergens.filter((a) =>
-              declaredAllergenIds.includes(a.id),
-            )
 
             return (
               <div
@@ -171,15 +163,6 @@ export function SwapDishDrawer({
                   <div className="ec-meta-text tabular-nums">
                     {formatKcal(dish.kcal)} · {formatMacroSummary(dish.protein_g, dish.carb_g, dish.fat_g)}
                   </div>
-
-                  {matchedAllergens.length > 0 && (
-                    <div style={{ marginTop: 2 }}>
-                      <StatusChip
-                        label={`Cảnh báo dị ứng: ${matchedAllergens.map((a) => a.name).join(', ')}`}
-                        tone="danger"
-                      />
-                    </div>
-                  )}
                 </div>
               </div>
             )

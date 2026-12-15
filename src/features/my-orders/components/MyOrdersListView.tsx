@@ -4,8 +4,8 @@ import { Link, useNavigate } from 'react-router'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import { formatDateVn, formatVnd } from '../../../shared/utils/format'
 import { useAuthSession } from '../../auth-account'
+import { findNextUnlockedStartDate } from '../../cart-checkout/api'
 import {
-  getMinSelectableDeliveryDate,
   persistPlanSelection,
   useMealCatalog,
   useMidnightCountdown,
@@ -52,13 +52,11 @@ export function MyOrdersListView() {
   }, [orders, filterTab])
 
   const handleReorder = (item: CustomerOrderDetail) => {
-    const nextStart = getMinSelectableDeliveryDate(new Date())
-    const iso = `${nextStart.getFullYear()}-${String(nextStart.getMonth() + 1).padStart(2, '0')}-${String(nextStart.getDate()).padStart(2, '0')}`
     persistPlanSelection({
       package_id: item.order.package_id,
       package_code: item.package_code,
       delivery_zone_id: item.order.delivery_zone_id,
-      start_delivery_date: iso,
+      start_delivery_date: findNextUnlockedStartDate(new Date()),
       saved_at: new Date().toISOString(),
     })
     navigate(`/cart/customize?package=${encodeURIComponent(item.package_code)}`)
@@ -168,7 +166,9 @@ export function MyOrdersListView() {
             ).length
             const canEditDatesToday =
               isSameDayBeforeMidnight(item.order.placed_at, now) &&
-              item.order.status === 'CONFIRMED'
+              item.order.status === 'CONFIRMED' &&
+              !item.order.rescheduled_at &&
+              item.deliveries.every((d) => d.status === 'SCHEDULED')
             const pkgImage = packageImageByCode.get(item.package_code) ?? '/images/pkg-fit3.jpg'
             const firstDate = item.deliveries[0]?.delivery_date
             const lastDate = item.deliveries[item.deliveries.length - 1]?.delivery_date
@@ -259,14 +259,31 @@ export function MyOrdersListView() {
                       {formatVnd(item.total_paid_amount)}
                     </div>
                     <div style={{ display: 'flex', gap: 8 }}>
-                      <Button size="middle" onClick={() => handleReorder(item)}>
-                        Đặt lại
-                      </Button>
-                      <Link to={`/orders/${encodeURIComponent(item.order.order_code)}`}>
-                        <Button type="primary" size="middle">
-                          Chi tiết
-                        </Button>
-                      </Link>
+                      {item.order.status === 'PLACED' ? (
+                        <>
+                          <Link to={`/checkout/${encodeURIComponent(item.order.order_code)}`}>
+                            <Button type="primary" size="middle">
+                              Tiếp tục thanh toán
+                            </Button>
+                          </Link>
+                          <Link to={`/orders/${encodeURIComponent(item.order.order_code)}`}>
+                            <Button type="default" size="middle">
+                              Chi tiết
+                            </Button>
+                          </Link>
+                        </>
+                      ) : (
+                        <>
+                          <Button size="middle" onClick={() => handleReorder(item)}>
+                            Đặt lại
+                          </Button>
+                          <Link to={`/orders/${encodeURIComponent(item.order.order_code)}`}>
+                            <Button type="primary" size="middle">
+                              Chi tiết
+                            </Button>
+                          </Link>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>

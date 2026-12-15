@@ -44,6 +44,7 @@ export function useUpdateOrderDeliveryDates(orderCode: string) {
       queryClient.setQueryData(myOrdersKeys.detail(orderCode), updated)
       void queryClient.invalidateQueries({ queryKey: myOrdersKeys.list })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'orders'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'planning'] })
     },
   })
 }
@@ -66,8 +67,10 @@ export function useCancelMyOrder(orderCode: string) {
     onSuccess: (updated) => {
       queryClient.setQueryData(myOrdersKeys.detail(orderCode), updated)
       void queryClient.invalidateQueries({ queryKey: myOrdersKeys.list })
+      void queryClient.invalidateQueries({ queryKey: ['checkout'] })
       void queryClient.invalidateQueries({ queryKey: ['customer-support'] })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'orders'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'planning'] })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'support-cases'] })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'refunds'] })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'] })

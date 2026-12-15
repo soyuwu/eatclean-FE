@@ -76,6 +76,7 @@ export function useSimulatePaymentSuccess(orderCode: string) {
       queryClient.setQueryData(cartCheckoutKeys.checkoutOrder(orderCode), updated)
       void queryClient.invalidateQueries({ queryKey: ['my-orders'] })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'orders'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'planning'] })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
     },
   })

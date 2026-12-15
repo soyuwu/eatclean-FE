@@ -1,12 +1,37 @@
 import { useEffect, useMemo, useState } from 'react'
 import { App as AntdApp, Button, Empty, Radio } from 'antd'
 import { Link, useNavigate } from 'react-router'
+import { isDeliveryDatePlanLocked } from '../../../shared/admin/mockSync'
 import { StatusChip } from '../../../shared/ui'
 import { formatDateVn, formatKcalRange, formatVnd } from '../../../shared/utils/format'
-import { persistPlanSelection } from '../../meal-catalog'
+import {
+  buildFiveDaySchedule,
+  isDeliveryDateDisabled,
+  parseIsoDate,
+  persistPlanSelection,
+} from '../../meal-catalog'
+import { buildEffectiveMockCatalog } from '../../meal-catalog/api'
+import { findNextUnlockedStartDate } from '../api'
 import { useShoppingCart } from '../cartStore'
 import type { ShoppingCartItem } from '../cartStore'
 import './cart-checkout.css'
+
+function resolveEffectiveCartStartDate(savedStartDate: string): string {
+  const now = new Date()
+  const menus = buildEffectiveMockCatalog().weekly_menus
+  const parsed = parseIsoDate(savedStartDate)
+  if (!Number.isNaN(parsed.getTime()) && !isDeliveryDateDisabled(parsed, now)) {
+    const fiveDays = buildFiveDaySchedule(savedStartDate, menus)
+    if (
+      fiveDays.every(
+        (day) => !isDeliveryDatePlanLocked(day.delivery_date) && (menus.length === 0 || day.is_menu_published),
+      )
+    ) {
+      return savedStartDate
+    }
+  }
+  return findNextUnlockedStartDate(now, menus)
+}
 
 export function ShoppingCartView() {
   const navigate = useNavigate()
@@ -29,11 +54,12 @@ export function ShoppingCartView() {
   )
 
   const handleProceedCustomize = (item: ShoppingCartItem) => {
+    const effectiveStartDate = resolveEffectiveCartStartDate(item.start_delivery_date)
     persistPlanSelection({
       package_id: item.package_id,
       package_code: item.package_code,
       delivery_zone_id: item.delivery_zone_id,
-      start_delivery_date: item.start_delivery_date,
+      start_delivery_date: effectiveStartDate,
       saved_at: new Date().toISOString(),
     })
     navigate(
@@ -166,7 +192,8 @@ export function ShoppingCartView() {
                   </div>
 
                   <div className="ec-meta-text tabular-nums">
-                    Dự kiến bắt đầu giao: <strong>{formatDateVn(item.start_delivery_date)}</strong>
+                    Dự kiến bắt đầu giao:{' '}
+                    <strong>{formatDateVn(resolveEffectiveCartStartDate(item.start_delivery_date))}</strong>
                   </div>
                 </div>
 

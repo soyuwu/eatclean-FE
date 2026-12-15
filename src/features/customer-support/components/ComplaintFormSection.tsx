@@ -63,7 +63,14 @@ export function ComplaintFormSection({
       setSelectedDeliveryCode(initialDeliveryCode)
     } else if (!selectedDeliveryCode && deliveries.length > 0) {
       const firstOpen =
-        deliveries.find((d) => d.days_remaining > 0 && !d.has_open_complaint) ?? deliveries[0]
+        deliveries.find(
+          (d) =>
+            d.days_remaining > 0 &&
+            !d.has_open_complaint &&
+            d.items.some((item) => !item.already_claimed),
+        ) ??
+        deliveries.find((d) => d.days_remaining > 0 && !d.has_open_complaint) ??
+        deliveries[0]
       setSelectedDeliveryCode(firstOpen.delivery_code)
     }
   }, [initialDeliveryCode, selectedDeliveryCode, deliveries])
@@ -76,16 +83,17 @@ export function ComplaintFormSection({
 
   useEffect(() => {
     if (activeDelivery && activeDelivery.items.length > 0) {
-      setSelectedQuantities({ [activeDelivery.items[0].order_item_id]: 1 })
+      const firstUnclaimed = activeDelivery.items.find((item) => !item.already_claimed)
+      setSelectedQuantities(firstUnclaimed ? { [firstUnclaimed.order_item_id]: 1 } : {})
     } else {
       setSelectedQuantities({})
     }
-  }, [activeDelivery?.order_delivery_id])
+  }, [activeDelivery?.order_delivery_id, activeDelivery?.items])
 
   const selectedItems = useMemo(() => {
     if (!activeDelivery) return []
     return activeDelivery.items
-      .filter((item) => (selectedQuantities[item.order_item_id] ?? 0) > 0)
+      .filter((item) => !item.already_claimed && (selectedQuantities[item.order_item_id] ?? 0) > 0)
       .map((item) => ({
         order_item_id: item.order_item_id,
         quantity: selectedQuantities[item.order_item_id] ?? 1,
@@ -94,6 +102,12 @@ export function ComplaintFormSection({
         unit_price: item.unit_price,
       }))
   }, [activeDelivery, selectedQuantities])
+
+  const allItemsClaimed = Boolean(
+    activeDelivery &&
+      activeDelivery.items.length > 0 &&
+      activeDelivery.items.every((item) => item.already_claimed),
+  )
 
   const estimatedRefund = useMemo(
     () => selectedItems.reduce((sum, item) => sum + item.unit_price * item.quantity, 0),
@@ -107,6 +121,9 @@ export function ComplaintFormSection({
     }
     if (activeDelivery.has_open_complaint) {
       return 'Lần giao này đang có yêu cầu khiếu nại chờ xử lý'
+    }
+    if (allItemsClaimed) {
+      return 'Tất cả món trong lần giao này đã được xử lý khiếu nại (đang xử lý, đã hoàn tiền hoặc đã bị từ chối)'
     }
     if (selectedItems.length === 0) {
       return 'Vui lòng chọn ít nhất 1 món bị ảnh hưởng'
@@ -123,6 +140,7 @@ export function ComplaintFormSection({
     return null
   }, [
     activeDelivery,
+    allItemsClaimed,
     selectedItems.length,
     description,
     imagePreviewUrl,
@@ -214,7 +232,9 @@ export function ComplaintFormSection({
               }}
             >
               <span style={{ fontSize: 15, fontWeight: 700 }}>Chọn lần giao đã nhận</span>
-              {activeDelivery.days_remaining > 0 && !activeDelivery.has_open_complaint ? (
+              {activeDelivery.days_remaining > 0 &&
+              !activeDelivery.has_open_complaint &&
+              !allItemsClaimed ? (
                 <StatusChip
                   label={`Còn ${activeDelivery.days_remaining} ngày gửi khiếu nại`}
                   tone="brand"
@@ -224,9 +244,11 @@ export function ComplaintFormSection({
                   label={
                     activeDelivery.has_open_complaint
                       ? 'Đang có khiếu nại chờ xử lý'
-                      : 'Đã hết hạn khiếu nại 5 ngày'
+                      : allItemsClaimed
+                        ? 'Đã xử lý khiếu nại hết món'
+                        : 'Đã hết hạn khiếu nại 5 ngày'
                   }
-                  tone="danger"
+                  tone={allItemsClaimed && !activeDelivery.has_open_complaint ? 'neutral' : 'danger'}
                 />
               )}
             </div>
@@ -256,16 +278,19 @@ export function ComplaintFormSection({
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {activeDelivery.items.map((item) => {
-                const qty = selectedQuantities[item.order_item_id] ?? 0
+                const isClaimed = Boolean(item.already_claimed)
+                const qty = isClaimed ? 0 : (selectedQuantities[item.order_item_id] ?? 0)
                 const checked = qty > 0
                 return (
                   <div
                     key={item.order_item_id}
                     className={`ec-complaint-item-row${checked ? ' is-selected' : ''}`}
+                    style={isClaimed ? { opacity: 0.65 } : undefined}
                   >
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, minWidth: 0 }}>
                       <Checkbox
                         checked={checked}
+                        disabled={isClaimed}
                         onChange={(e) =>
                           setSelectedQuantities((prev) => ({
                             ...prev,
@@ -279,6 +304,14 @@ export function ComplaintFormSection({
                           {item.item_type === 'ADDON' ? 'Bán kèm' : 'Món trong gói'} ·{' '}
                           {formatVnd(item.unit_price)} / suất
                         </div>
+                        {isClaimed && (
+                          <div style={{ marginTop: 4 }}>
+                            <StatusChip
+                              label={item.claimed_reason ?? 'Đã hoàn tiền / đang xử lý'}
+                              tone="neutral"
+                            />
+                          </div>
+                        )}
                       </div>
                     </div>
 

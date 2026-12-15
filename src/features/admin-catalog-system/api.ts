@@ -1,10 +1,13 @@
-import { ADMIN_STORAGE_KEYS, syncAdminUsersToAuthStorage } from '../../shared/admin/mockSync'
+import {
+  ADMIN_STORAGE_KEYS,
+  readOrSeedAdminCatalog,
+  syncAdminUsersToAuthStorage,
+} from '../../shared/admin/mockSync'
 import { apiRequest, isMockEnabled, mockDelay } from '../../shared/api/client'
 import type { RoleCode, UserStatus } from '../auth-account'
 import { MOCK_ROLES } from '../auth-account/mock'
 import type { MealSlot } from '../meal-catalog'
 import { addDays, toIsoDate } from '../meal-catalog/schedule'
-import { buildSeedCatalogSystemData } from './mock'
 import type {
   AdminAddOnItem,
   AdminCatalogSystemData,
@@ -21,19 +24,7 @@ const WEEKDAY_NAMES = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Th�
 const SLOTS: MealSlot[] = ['BREAKFAST', 'LUNCH', 'DINNER']
 
 function loadMock(): AdminCatalogSystemData {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (raw) return JSON.parse(raw) as AdminCatalogSystemData
-  } catch {
-    // ignore
-  }
-  const seed = buildSeedCatalogSystemData()
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(seed))
-  } catch {
-    // ignore
-  }
-  return seed
+  return readOrSeedAdminCatalog()
 }
 
 function saveMock(data: AdminCatalogSystemData): void {

@@ -1,11 +1,14 @@
 import { getMockTimeline } from '../../shared/admin/mockDates'
 import {
   ADMIN_STORAGE_KEYS,
+  collectLiveDeliveriesForDate,
   readAdminCatalogIfPresent,
+  syncCutoffDeliveriesToOrders,
   syncCutoffPoToProcurement,
+  syncCutoffToProductionAndDispatch,
 } from '../../shared/admin/mockSync'
 import { apiRequest, isMockEnabled, mockDelay } from '../../shared/api/client'
-import { isWeekend, parseIsoDate } from '../meal-catalog/schedule'
+import { addDays, isWeekend, parseIsoDate, toIsoDate } from '../meal-catalog/schedule'
 import { buildSeedPlanningByDate } from './mock'
 import type { ManualCutoffResult, PlanningBomResponse } from './types'
 
@@ -115,6 +118,78 @@ function reconcileMissingRecipesWithCatalog(
   }
 }
 
+/**
+ * Add newly placed customer checkout orders for `delivery_date` into OPEN plans
+ * so total deliveries, total meals, planned batches, and BOM reflect real orders live.
+ */
+function enrichOpenPlanWithLiveOrders(
+  planResp: PlanningBomResponse,
+  delivery_date: string,
+): PlanningBomResponse {
+  if (planResp.plan.status !== 'OPEN') return planResp
+
+  const liveCheckoutDeliveries = collectLiveDeliveriesForDate(delivery_date).filter(
+    (d) => d.is_live_checkout_order,
+  )
+  if (liveCheckoutDeliveries.length === 0) return planResp
+
+  const extraDeliveries = liveCheckoutDeliveries.length
+  const extraMeals = liveCheckoutDeliveries.reduce((sum, d) => sum + d.meals.length, 0)
+  const nextBatches = planResp.batches.map((b) => ({ ...b }))
+
+  liveCheckoutDeliveries.forEach((del) => {
+    del.meals.forEach((meal) => {
+      const normalized = meal.dish_name.trim().toLowerCase()
+      const existing = nextBatches.find(
+        (b) =>
+          (meal.dish_id && b.dish_id === meal.dish_id) ||
+          b.dish_name.trim().toLowerCase() === normalized,
+      )
+      if (existing) {
+        existing.planned_portions += 1
+      } else {
+        nextBatches.push({
+          id: `pb-live-${delivery_date}-${nextBatches.length + 1}`,
+          delivery_day_plan_id: planResp.plan.id,
+          dish_id: meal.dish_id || `dish-live-${nextBatches.length + 1}`,
+          dish_name: meal.dish_name,
+          meal_slot: meal.meal_slot,
+          portion_factor: del.portion_factor,
+          planned_portions: 1,
+          status: 'PLANNED',
+        })
+      }
+    })
+  })
+
+  const baseMeals = Math.max(1, planResp.plan.total_meals)
+  const scale = (baseMeals + extraMeals) / baseMeals
+  const nextMaterials = planResp.materials.map((m) => {
+    if (m.category === 'PACKAGING') {
+      const nextNet = m.net_qty + extraMeals
+      const nextGross = m.gross_qty + extraMeals
+      const nextToBuy = Math.max(0, Math.ceil(nextGross - m.available_stock_qty - m.incoming_qty))
+      return { ...m, net_qty: nextNet, gross_qty: nextGross, to_buy_qty: nextToBuy }
+    }
+    const nextNet = Number((m.net_qty * scale).toFixed(2))
+    const nextGross = Number((m.gross_qty * scale).toFixed(2))
+    const rawNeeded = Math.max(0, nextGross - m.available_stock_qty - m.incoming_qty)
+    const nextToBuy = rawNeeded > 0 ? Math.ceil(rawNeeded * 2) / 2 : 0
+    return { ...m, net_qty: nextNet, gross_qty: nextGross, to_buy_qty: nextToBuy }
+  })
+
+  return {
+    ...planResp,
+    plan: {
+      ...planResp.plan,
+      total_deliveries: planResp.plan.total_deliveries + extraDeliveries,
+      total_meals: planResp.plan.total_meals + extraMeals,
+    },
+    batches: nextBatches,
+    materials: nextMaterials,
+  }
+}
+
 export async function getPlanningByDate(
   delivery_date: string,
   signal?: AbortSignal,
@@ -128,10 +203,10 @@ export async function getPlanningByDate(
         plans[delivery_date] = reconciled
         saveMockPlans(plans)
       }
-      return reconciled
+      return enrichOpenPlanWithLiveOrders(reconciled, delivery_date)
     }
 
-    return buildDefaultOpenPlan(delivery_date, plans)
+    return enrichOpenPlanWithLiveOrders(buildDefaultOpenPlan(delivery_date, plans), delivery_date)
   }
 
   return apiRequest<PlanningBomResponse>(
@@ -149,22 +224,31 @@ export async function runManualCutoff(delivery_date: string): Promise<ManualCuto
 
     const plans = loadMockPlans()
     const basePlan = plans[delivery_date] ?? buildDefaultOpenPlan(delivery_date, plans)
-    const current = reconcileMissingRecipesWithCatalog(basePlan, plans)
+    const reconciled = reconcileMissingRecipesWithCatalog(basePlan, plans)
 
-    if (current.plan.status === 'LOCKED' || current.plan.status === 'CLOSED') {
+    if (reconciled.plan.status === 'LOCKED' || reconciled.plan.status === 'CLOSED') {
+      syncCutoffDeliveriesToOrders(delivery_date, reconciled.plan.id)
+      syncCutoffToProductionAndDispatch(delivery_date, reconciled)
       return {
-        plan: current.plan,
+        plan: reconciled.plan,
         idempotent_skipped: true,
         message: `Kế hoạch ngày ${delivery_date} đã khóa sổ — hệ thống không tạo dữ liệu trùng lặp.`,
       }
     }
 
-    if (current.missing_recipe_dishes.length > 0) {
-      const names = current.missing_recipe_dishes.map((d) => d.dish_name).join(', ')
+    if (reconciled.missing_recipe_dishes.length > 0) {
+      const names = reconciled.missing_recipe_dishes.map((d) => d.dish_name).join(', ')
       throw new Error(`Chặn tính BOM: Món chưa có công thức định lượng (${names}).`)
     }
 
+    const current = enrichOpenPlanWithLiveOrders(reconciled, delivery_date)
     const nowIso = new Date().toISOString()
+    // PO fresh ingredient expected delivery date is X - 2 (before kitchen cooks on X - 1)
+    const expectedPoDate = toIsoDate(addDays(parseIsoDate(delivery_date), -2))
+    const freshToBuy = current.materials.filter((m) => m.to_buy_qty > 0 && m.category === 'FRESH')
+    const estimatedTotal =
+      Math.round(freshToBuy.reduce((sum, m) => sum + m.to_buy_qty * 95000, 0)) || 6150000
+
     const newDraftPo = {
       id: `po-auto-${Date.now()}`,
       po_code: `PO-${delivery_date.replace(/-/g, '').slice(2)}-01`,
@@ -172,9 +256,9 @@ export async function runManualCutoff(delivery_date: string): Promise<ManualCuto
       delivery_day_plan_id: current.plan.id,
       po_type: 'FRESH' as const,
       status: 'DRAFT' as const,
-      expected_date: delivery_date,
+      expected_date: expectedPoDate,
       item_count: current.materials.filter((m) => m.to_buy_qty > 0).length,
-      estimated_total_vnd: 6150000,
+      estimated_total_vnd: estimatedTotal,
     }
     const lockedPlan: PlanningBomResponse = {
       ...current,
@@ -190,11 +274,13 @@ export async function runManualCutoff(delivery_date: string): Promise<ManualCuto
     plans[delivery_date] = lockedPlan
     saveMockPlans(plans)
     syncCutoffPoToProcurement(newDraftPo, current.materials)
+    const { affectedDeliveries } = syncCutoffDeliveriesToOrders(delivery_date, lockedPlan.plan.id)
+    const { createdPackings } = syncCutoffToProductionAndDispatch(delivery_date, lockedPlan)
 
     return {
       plan: lockedPlan.plan,
       idempotent_skipped: false,
-      message: `Đã chốt nhu cầu ngày ${delivery_date}: tính BOM, giữ chỗ FEFO, tạo đơn mua hàng nháp, khóa kế hoạch và đặt ${lockedPlan.shipment_booked_count} vận đơn.`,
+      message: `Đã chốt nhu cầu ngày ${delivery_date}: chuyển ${affectedDeliveries > 0 ? `${affectedDeliveries} lần giao` : 'các lần giao'} sang PLANNED, khởi tạo ${createdPackings > 0 ? `${createdPackings} túi đóng gói & vận đơn` : 'lệnh sản xuất'}, tính BOM, tạo PO nháp (nhận hàng ${expectedPoDate}) và đặt ${lockedPlan.shipment_booked_count} vận đơn.`,
     }
   }
 

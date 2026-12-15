@@ -6,7 +6,7 @@ import type { AdminCatalogSystemData, AdminDishItem, AdminWeeklyMenuItem } from 
 
 const ROLE_BY_ID = new Map(Object.values(MOCK_ROLES).map((r) => [r.id, r]))
 
-export function buildSeedCatalogSystemData(): AdminCatalogSystemData {
+export function buildSeedCatalogSystemData(now: Date = new Date()): AdminCatalogSystemData {
   const dishes: AdminDishItem[] = [
     ...MOCK_DISHES.map((d) => ({
       id: d.id,
@@ -48,7 +48,7 @@ export function buildSeedCatalogSystemData(): AdminCatalogSystemData {
     },
   ]
 
-  const today = new Date()
+  const today = now
   const monday =
     today.getDay() === 0 || today.getDay() === 6
       ? getMondayOfWeek(addDays(today, today.getDay() === 6 ? 2 : 1))
@@ -75,21 +75,21 @@ export function buildSeedCatalogSystemData(): AdminCatalogSystemData {
         const dinnerIdx = (lunchIdx + 3) % 6
         return [
           {
-            id: `mi-${wIdx}-${dIdx}-b`,
+            id: `mi-${wsIso}-${dIdx}-b`,
             menu_date: dIso,
             weekday_label: `${weekdays[dIdx]} · ${formatShort(dObj)}`,
             meal_slot: 'BREAKFAST' as const,
             dish_id: dishes[(wIdx + dIdx) % 2].id,
           },
           {
-            id: `mi-${wIdx}-${dIdx}-l`,
+            id: `mi-${wsIso}-${dIdx}-l`,
             menu_date: dIso,
             weekday_label: `${weekdays[dIdx]} · ${formatShort(dObj)}`,
             meal_slot: 'LUNCH' as const,
             dish_id: wIdx === 4 && dIdx === 0 ? 'dish-no-recipe' : dishes[2 + lunchIdx].id,
           },
           {
-            id: `mi-${wIdx}-${dIdx}-d`,
+            id: `mi-${wsIso}-${dIdx}-d`,
             menu_date: dIso,
             weekday_label: `${weekdays[dIdx]} · ${formatShort(dObj)}`,
             meal_slot: 'DINNER' as const,

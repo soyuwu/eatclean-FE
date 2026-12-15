@@ -19,6 +19,7 @@ import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import { formatDateTimeVn, formatDateVn } from '../../../shared/utils/format'
 import { useCatalogSystemData, useToggleZoneActive } from '../../admin-catalog-system/hooks'
 import type { AdminDeliveryZoneItem } from '../../admin-catalog-system/types'
+import { getWebhookEventBlockReason } from '../api'
 import {
   useDeliveryDispatch,
   useRetryBookShipment,
@@ -682,21 +683,26 @@ export function AdminDeliveryDispatchView({
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {SIMULATED_WEBHOOK_BUTTONS.map(({ event, label, danger }) => {
+                    const blockReason = getWebhookEventBlockReason(liveDrawerRec, event)
                     const isSimulatingThis =
                       simulateWebhookMutation.isPending &&
                       simulateWebhookMutation.variables?.order_delivery_id ===
                         liveDrawerRec.order_delivery_id &&
                       simulateWebhookMutation.variables?.event === event
                     return (
-                      <Button
-                        key={event}
-                        size="small"
-                        danger={danger}
-                        loading={isSimulatingThis}
-                        onClick={() => void handleSimulate(liveDrawerRec.order_delivery_id, event)}
-                      >
-                        {label}
-                      </Button>
+                      <Tooltip key={event} title={blockReason ?? undefined}>
+                        <span>
+                          <Button
+                            size="small"
+                            danger={danger}
+                            disabled={Boolean(blockReason)}
+                            loading={isSimulatingThis}
+                            onClick={() => void handleSimulate(liveDrawerRec.order_delivery_id, event)}
+                          >
+                            {label}
+                          </Button>
+                        </span>
+                      </Tooltip>
                     )
                   })}
                 </div>

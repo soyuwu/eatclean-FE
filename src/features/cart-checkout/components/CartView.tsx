@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   App as AntdApp,
   Button,
-  Checkbox,
   DatePicker,
   Input,
   Select,
@@ -11,6 +10,10 @@ import {
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
+import {
+  getUpcomingLockedDeliveryDates,
+  isDeliveryDatePlanLocked,
+} from '../../../shared/admin/mockSync'
 import { OrderStepProgress, QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import {
   formatDateVn,
@@ -21,7 +24,6 @@ import {
 import { useAccountOverview, useAuthSession } from '../../auth-account'
 import {
   buildFiveDaySchedule,
-  getMinSelectableDeliveryDate,
   getMondayOfWeek,
   isDeliveryDateDisabled,
   parseIsoDate,
@@ -29,12 +31,13 @@ import {
   useMealCatalog,
   useMidnightCountdown,
 } from '../../meal-catalog'
+import { buildEffectiveMockCatalog } from '../../meal-catalog/api'
+import { findNextUnlockedStartDate } from '../api'
 import { removeShoppingCartItem } from '../cartStore'
 import type { DishDetail, MealSlot, PackageDetail, WeeklyMenuDetail } from '../../meal-catalog'
 import {
   useAddOnProducts,
   useCreateOrder,
-  useCustomerAllergenIds,
   useDeliveryFeeQuote,
   useSavedPlanDraft,
 } from '../hooks'
@@ -60,7 +63,6 @@ function buildDefaultEntries(
   pkg: PackageDetail,
   scheduleDates: string[],
   weeklyMenus: WeeklyMenuDetail[],
-  declaredAllergenIds: string[],
 ): CartMealEntry[] {
   const entries: CartMealEntry[] = []
 
@@ -73,24 +75,7 @@ function buildDefaultEntries(
     for (const slot of pkg.meal_slots) {
       for (let sIdx = 1; sIdx <= slot.dish_count; sIdx++) {
         const slotItem = menuDay?.items.find((i) => i.meal_slot === slot.meal_slot)
-        let chosenDish: DishDetail | null = slotItem?.dish ?? null
-
-        // Auto-avoid declared allergens strictly within the same week's published menu
-        if (
-          chosenDish &&
-          chosenDish.allergens.some((a) => declaredAllergenIds.includes(a.id))
-        ) {
-          const safeAlternative = weekDays
-            .flatMap((d) => d.items)
-            .find(
-              (i) =>
-                i.meal_slot === slot.meal_slot &&
-                !i.dish.allergens.some((a) => declaredAllergenIds.includes(a.id)),
-            )
-          if (safeAlternative) {
-            chosenDish = safeAlternative.dish
-          }
-        }
+        const chosenDish: DishDetail | null = slotItem?.dish ?? null
 
         entries.push({
           day_sequence: seq,
@@ -107,11 +92,71 @@ function buildDefaultEntries(
   return entries
 }
 
+function mergePreservedSwaps(
+  prevEntries: CartMealEntry[],
+  nextDefaults: CartMealEntry[],
+  nextScheduleDates: string[],
+  weeklyMenus: WeeklyMenuDetail[],
+): {
+  merged: CartMealEntry[]
+  preservedCount: number
+  droppedLabels: string[]
+} {
+  if (prevEntries.length === 0) {
+    return { merged: nextDefaults, preservedCount: 0, droppedLabels: [] }
+  }
+
+  let preservedCount = 0
+  let keptCustomizedCount = 0
+  const droppedLabels: string[] = []
+
+  const merged = nextDefaults.map((def) => {
+    const prev = prevEntries.find(
+      (e) =>
+        e.day_sequence === def.day_sequence &&
+        e.meal_slot === def.meal_slot &&
+        e.slot_index === def.slot_index,
+    )
+    const wasCustomized = Boolean(
+      prev && prev.default_dish !== null && prev.dish !== null && prev.dish.id !== prev.default_dish.id,
+    )
+    if (!wasCustomized || !prev?.dish) {
+      return def
+    }
+
+    const dateIso = nextScheduleDates[def.day_sequence - 1]
+    const targetWeek = dateIso ? findWeekMenuForDate(dateIso, weeklyMenus) : undefined
+    const matchedInWeek = targetWeek?.days
+      .flatMap((d) => d.items)
+      .find((i) => i.meal_slot === def.meal_slot && i.dish.id === prev.dish?.id)?.dish
+
+    if (matchedInWeek) {
+      const countsAsCustom = def.default_dish !== null && matchedInWeek.id !== def.default_dish.id
+      if (!countsAsCustom || keptCustomizedCount < 3) {
+        if (countsAsCustom) keptCustomizedCount += 1
+        preservedCount += 1
+        return {
+          ...def,
+          dish: matchedInWeek,
+          is_customized: countsAsCustom,
+        }
+      }
+    }
+
+    droppedLabels.push(
+      `Ngày ${def.day_sequence} (${MEAL_SLOT_LABEL[def.meal_slot]}): ${prev.dish.name}`,
+    )
+    return def
+  })
+
+  return { merged, preservedCount, droppedLabels }
+}
+
 export function CartView() {
   const [searchParams] = useSearchParams()
   const location = useLocation()
   const navigate = useNavigate()
-  const { message } = AntdApp.useApp()
+  const { message, modal } = AntdApp.useApp()
 
   const savedDraft = useSavedPlanDraft()
   const { now, remainingText: remainingCountdown } = useMidnightCountdown()
@@ -120,7 +165,6 @@ export function CartView() {
   const accountQuery = useAccountOverview()
   const catalogQuery = useMealCatalog()
   const addOnsQuery = useAddOnProducts()
-  const allergensQuery = useCustomerAllergenIds()
   const createOrderMutation = useCreateOrder()
 
   const catalog = catalogQuery.data
@@ -128,19 +172,34 @@ export function CartView() {
   const weeklyMenus = catalog?.weekly_menus ?? []
   const zones = catalog?.delivery_zones ?? []
   const addOns = addOnsQuery.data ?? []
-  const declaredAllergenIds = allergensQuery.data ?? []
   const savedAddresses = accountQuery.data?.addresses ?? []
 
   const selectedPackageCode = searchParams.get('package') ?? savedDraft?.package_code ?? 'FIT 3'
   const [startDeliveryDate, setStartDeliveryDate] = useState<string>(() => {
+    const today = new Date()
+    const effectiveMenus = buildEffectiveMockCatalog().weekly_menus
     if (savedDraft?.start_delivery_date) {
       const parsed = dayjs(savedDraft.start_delivery_date)
-      if (parsed.isValid() && !isDeliveryDateDisabled(parsed.toDate(), new Date())) {
-        return savedDraft.start_delivery_date
+      if (
+        parsed.isValid() &&
+        !isDeliveryDateDisabled(parsed.toDate(), today) &&
+        !isDeliveryDatePlanLocked(savedDraft.start_delivery_date)
+      ) {
+        const draftSchedule = buildFiveDaySchedule(savedDraft.start_delivery_date, effectiveMenus)
+        if (
+          draftSchedule.every(
+            (day) =>
+              !isDeliveryDatePlanLocked(day.delivery_date) &&
+              (effectiveMenus.length === 0 || day.is_menu_published),
+          )
+        ) {
+          return savedDraft.start_delivery_date
+        }
       }
     }
-    return dayjs(getMinSelectableDeliveryDate(new Date())).format('YYYY-MM-DD')
+    return findNextUnlockedStartDate(today, effectiveMenus)
   })
+  const prevPackageIdRef = useRef<string | null>(null)
   const [activeDaySeq, setActiveDaySeq] = useState<1 | 2 | 3 | 4 | 5>(1)
   const [entries, setEntries] = useState<CartMealEntry[]>([])
   const [addOnQuantities, setAddOnQuantities] = useState<Record<string, number>>({})
@@ -154,7 +213,6 @@ export function CartView() {
   const [deliveryZoneId, setDeliveryZoneId] = useState<string>(
     () => savedDraft?.delivery_zone_id ?? '',
   )
-  const [allergenConfirmed, setAllergenConfirmed] = useState(false)
 
   const [swapTarget, setSwapTarget] = useState<{
     day_sequence: 1 | 2 | 3 | 4 | 5
@@ -212,32 +270,21 @@ export function CartView() {
   )
 
   const scheduleKey = scheduleDays.map((d) => d.delivery_date).join(',')
-  const allergensKey = declaredAllergenIds.join(',')
 
   useEffect(() => {
-    if (
-      !activePackage ||
-      weeklyMenus.length === 0 ||
-      scheduleDays.length < 5 ||
-      allergensQuery.isLoading
-    ) {
+    if (!activePackage || weeklyMenus.length === 0 || scheduleDays.length < 5) {
       return
     }
-    const nextEntries = buildDefaultEntries(
-      activePackage,
-      scheduleDays.map((d) => d.delivery_date),
-      weeklyMenus,
-      declaredAllergenIds,
-    )
-    setEntries(nextEntries)
-    setAllergenConfirmed(false)
-  }, [
-    activePackage?.id,
-    scheduleKey,
-    weeklyMenus.length,
-    allergensQuery.isLoading,
-    allergensKey,
-  ])
+    const nextDates = scheduleDays.map((d) => d.delivery_date)
+    const nextDefaults = buildDefaultEntries(activePackage, nextDates, weeklyMenus)
+    const isSamePackage = prevPackageIdRef.current === activePackage.id
+    prevPackageIdRef.current = activePackage.id
+
+    setEntries((prev) => {
+      if (!isSamePackage || prev.length === 0) return nextDefaults
+      return mergePreservedSwaps(prev, nextDefaults, nextDates, weeklyMenus).merged
+    })
+  }, [activePackage?.id, scheduleKey, weeklyMenus.length])
 
   const customCount = useMemo(
     () =>
@@ -258,18 +305,18 @@ export function CartView() {
 
   const isZoneInvalid = Boolean(selectedZone && !selectedZone.is_active)
   const hasUnpublishedDay = scheduleDays.some((d) => !d.is_menu_published)
+  const lockedScheduleDays = useMemo(
+    () => scheduleDays.filter((d) => isDeliveryDatePlanLocked(d.delivery_date)),
+    [scheduleDays],
+  )
+  const upcomingLockedDates = useMemo(
+    () => getUpcomingLockedDeliveryDates(now, 21),
+    [now],
+  )
 
   const requiredMealsCount = activePackage?.total_meals ?? 0
   const filledMealsCount = entries.filter((e) => e.dish !== null).length
   const missingMealsCount = Math.max(0, requiredMealsCount - filledMealsCount)
-
-  const allergenConflicts = useMemo(() => {
-    return entries.filter(
-      (e) =>
-        e.dish !== null &&
-        e.dish.allergens.some((a) => declaredAllergenIds.includes(a.id)),
-    )
-  }, [entries, declaredAllergenIds])
 
   const addOnTotal = useMemo(() => {
     return addOns.reduce((sum, item) => sum + item.price * (addOnQuantities[item.id] ?? 0), 0)
@@ -281,6 +328,9 @@ export function CartView() {
     if (!activePackage) return 'Chưa chọn gói ăn'
     if (!deliveryZoneId) return 'Vui lòng chọn khu vực giao hàng tại TP.HCM'
     if (isZoneInvalid) return 'Khu vực nhận hàng nằm ngoài phạm vi TP.HCM'
+    if (lockedScheduleDays.length > 0) {
+      return `Ngày giao ${lockedScheduleDays.map((d) => formatDateVn(d.delivery_date)).join(', ')} đã bị khóa sổ chốt nhu cầu (LOCKED) — vui lòng chọn ngày bắt đầu giao khác`
+    }
     if (hasUnpublishedDay) return 'Lịch giao có ngày thuộc tuần chưa công bố thực đơn'
     if (missingMealsCount > 0) {
       return `Cần đủ ${filledMealsCount}/${requiredMealsCount} suất để thanh toán`
@@ -288,14 +338,12 @@ export function CartView() {
     if (!shipToName.trim() || !shipToPhone.trim() || !shipToAddress.trim()) {
       return 'Vui lòng điền đủ tên, SĐT và địa chỉ nhận hàng'
     }
-    if (allergenConflicts.length > 0 && !allergenConfirmed) {
-      return 'Cần xác nhận đồng ý món có thành phần dị ứng trước khi thanh toán'
-    }
     return null
   }, [
     activePackage,
     deliveryZoneId,
     isZoneInvalid,
+    lockedScheduleDays,
     hasUnpublishedDay,
     missingMealsCount,
     filledMealsCount,
@@ -303,8 +351,6 @@ export function CartView() {
     shipToName,
     shipToPhone,
     shipToAddress,
-    allergenConflicts.length,
-    allergenConfirmed,
   ])
 
   const activeDayEntries = entries.filter((e) => e.day_sequence === activeDaySeq)
@@ -373,6 +419,68 @@ export function CartView() {
   const handleStartDateChange = (date: Dayjs | null) => {
     if (!date) return
     const nextIso = date.format('YYYY-MM-DD')
+    if (nextIso === startDeliveryDate) return
+
+    if (isDeliveryDateDisabled(date.toDate(), now)) {
+      message.warning('Ngày giao không hợp lệ — chỉ nhận Thứ 2 đến Thứ 6 từ D+3 trở đi.')
+      return
+    }
+    const candidateLockedDays = buildFiveDaySchedule(nextIso, []).filter((day) =>
+      isDeliveryDatePlanLocked(day.delivery_date),
+    )
+    if (candidateLockedDays.length > 0) {
+      message.warning(
+        `Lịch 5 ngày bắt đầu từ ${date.format('DD/MM/YYYY')} trùng ngày đã bị khóa sổ chốt nhu cầu (${candidateLockedDays.map((d) => formatDateVn(d.delivery_date)).join(', ')}) — vui lòng chọn ngày khác.`,
+      )
+      return
+    }
+
+    if (customCount > 0 && activePackage && weeklyMenus.length > 0) {
+      const nextSchedule = buildFiveDaySchedule(nextIso, weeklyMenus)
+      const nextDates = nextSchedule.map((d) => d.delivery_date)
+      const nextDefaults = buildDefaultEntries(activePackage, nextDates, weeklyMenus)
+      const { preservedCount, droppedLabels } = mergePreservedSwaps(
+        entries,
+        nextDefaults,
+        nextDates,
+        weeklyMenus,
+      )
+
+      if (droppedLabels.length > 0) {
+        modal.confirm({
+          title: 'Xác nhận đổi ngày bắt đầu giao?',
+          content: (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div>
+                Một số món bạn đã đổi không nằm trong thực đơn tuần mới và sẽ quay về món mặc định:
+              </div>
+              <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+                {droppedLabels.map((lbl) => (
+                  <li key={lbl}>{lbl}</li>
+                ))}
+              </ul>
+              {preservedCount > 0 && (
+                <div>{preservedCount} món tùy chỉnh hợp lệ khác vẫn được giữ nguyên.</div>
+              )}
+            </div>
+          ),
+          okText: 'Đổi ngày giao',
+          cancelText: 'Giữ nguyên ngày cũ',
+          onOk: () => {
+            setStartDeliveryDate(nextIso)
+            message.info(`Đã cập nhật lịch 5 ngày giao từ ${date.format('DD/MM/YYYY')}`)
+          },
+        })
+        return
+      }
+
+      setStartDeliveryDate(nextIso)
+      message.success(
+        `Đã cập nhật lịch 5 ngày giao từ ${date.format('DD/MM/YYYY')} và giữ nguyên ${preservedCount} món bạn đã đổi.`,
+      )
+      return
+    }
+
     setStartDeliveryDate(nextIso)
     message.info(`Đã cập nhật lịch 5 ngày giao từ ${date.format('DD/MM/YYYY')}`)
   }
@@ -432,7 +540,7 @@ export function CartView() {
         ship_to_address: shipToAddress,
         order_note: orderNote.trim() || null,
         custom_count: customCount,
-        allergen_confirmed_at: allergenConflicts.length > 0 ? new Date().toISOString() : null,
+        allergen_confirmed_at: null,
         delivery_fee_per_day: deliveryFeePerDay,
         delivery_dates: scheduleDays.map((d) => d.delivery_date),
         items: [...dishItems, ...addOnItems],
@@ -448,22 +556,25 @@ export function CartView() {
   }
 
   useEffect(() => {
-    if (isDeliveryDateDisabled(parseIsoDate(startDeliveryDate), now)) {
-      setStartDeliveryDate(toIsoDate(getMinSelectableDeliveryDate(now)))
+    if (
+      isDeliveryDateDisabled(parseIsoDate(startDeliveryDate), now) ||
+      lockedScheduleDays.length > 0
+    ) {
+      const nextValid = findNextUnlockedStartDate(now, weeklyMenus.length > 0 ? weeklyMenus : undefined)
+      if (nextValid !== startDeliveryDate) {
+        setStartDeliveryDate(nextValid)
+      }
     }
-  }, [now, startDeliveryDate])
+  }, [now, startDeliveryDate, lockedScheduleDays.length, weeklyMenus])
 
   return (
     <QueryStateBoundary
-      isLoading={
-        catalogQuery.isLoading || addOnsQuery.isLoading || allergensQuery.isLoading
-      }
-      isError={catalogQuery.isError || addOnsQuery.isError || allergensQuery.isError}
-      error={catalogQuery.error ?? addOnsQuery.error ?? allergensQuery.error}
+      isLoading={catalogQuery.isLoading || addOnsQuery.isLoading}
+      isError={catalogQuery.isError || addOnsQuery.isError}
+      error={catalogQuery.error ?? addOnsQuery.error}
       onRetry={() => {
         if (catalogQuery.isError) void catalogQuery.refetch()
         if (addOnsQuery.isError) void addOnsQuery.refetch()
-        if (allergensQuery.isError) void allergensQuery.refetch()
       }}
       isEmpty={!activePackage}
       emptyTitle="Giỏ món đang trống"
@@ -566,10 +677,38 @@ export function CartView() {
                     format="DD/MM/YYYY"
                     allowClear={false}
                     value={dayjs(startDeliveryDate)}
-                    disabledDate={(d) => isDeliveryDateDisabled(d.toDate(), now)}
+                    disabledDate={(d) => {
+                      if (isDeliveryDateDisabled(d.toDate(), now)) return true
+                      const candidateIso = toIsoDate(d.toDate())
+                      if (isDeliveryDatePlanLocked(candidateIso)) return true
+                      return buildFiveDaySchedule(candidateIso, []).some((day) =>
+                        isDeliveryDatePlanLocked(day.delivery_date),
+                      )
+                    }}
                     onChange={handleStartDateChange}
                   />
                 </div>
+
+                {upcomingLockedDates.length > 0 && (
+                  <div
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: 10,
+                      backgroundColor: '#FFFBEB',
+                      border: '1px solid #FDE68A',
+                      fontSize: 12.5,
+                      color: '#92400E',
+                      lineHeight: '18px',
+                    }}
+                  >
+                    <strong>Lưu ý lịch giao:</strong> Ngày{' '}
+                    <span className="tabular-nums">
+                      {upcomingLockedDates.map(formatDateVn).join(', ')}
+                    </span>{' '}
+                    đã được Admin khóa sổ chốt nhu cầu (LOCKED) nên tạm khóa trên lịch; hệ thống tự
+                    động chọn ngày giao mở gần nhất.
+                  </div>
+                )}
 
                 {/* 5-Day Selector Strip */}
                 <div className="ec-cart-day-tabs" role="tablist" aria-label="Chọn ngày giao">
@@ -602,8 +741,6 @@ export function CartView() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   {activeDayEntries.map((entry) => {
                     const dish = entry.dish
-                    const matchedAllergens =
-                      dish?.allergens.filter((a) => declaredAllergenIds.includes(a.id)) ?? []
 
                     return (
                       <div key={`${entry.day_sequence}-${entry.meal_slot}-${entry.slot_index}`}>
@@ -656,14 +793,6 @@ export function CartView() {
                                 {formatKcal(dish.kcal)} ·{' '}
                                 {formatMacroSummary(dish.protein_g, dish.carb_g, dish.fat_g)}
                               </div>
-
-                              {matchedAllergens.length > 0 && (
-                                <div className="ec-allergen-alert-box">
-                                  Chứa thành phần dị ứng đã khai báo:{' '}
-                                  {matchedAllergens.map((a) => a.name).join(', ')}. Bạn có thể đổi
-                                  món hoặc xác nhận đồng ý trước khi thanh toán.
-                                </div>
-                              )}
 
                               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
                                 <Button
@@ -860,13 +989,18 @@ export function CartView() {
                     onChange={(e) => setShipToAddress(e.target.value)}
                     placeholder="Số nhà, tên đường..."
                   />
-                  <Input.TextArea
-                    rows={2}
-                    value={orderNote}
-                    onChange={(e) => setOrderNote(e.target.value)}
-                    placeholder="Ghi chú đơn hàng / Dị ứng thực phẩm (VD: dị ứng đậu phộng, không hành, ít cay...)"
-                    maxLength={250}
-                  />
+                  <div>
+                    <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>
+                      Ghi chú cho bếp / Dị ứng thực phẩm (không bắt buộc)
+                    </div>
+                    <Input.TextArea
+                      rows={2}
+                      value={orderNote}
+                      onChange={(e) => setOrderNote(e.target.value)}
+                      placeholder="VD: Dị ứng đậu phộng, không hành, ít cay, giao giờ hành chính..."
+                      maxLength={250}
+                    />
+                  </div>
                 </div>
                 <p className="ec-meta-text" style={{ margin: 0 }}>
                   Địa chỉ &amp; SĐT được khóa sau khi thanh toán để đồng bộ thông tin giao nhận.
@@ -913,20 +1047,6 @@ export function CartView() {
                     </strong>
                   </div>
                 </div>
-
-                {allergenConflicts.length > 0 && (
-                  <div className="ec-allergen-alert-box">
-                    <Checkbox
-                      checked={allergenConfirmed}
-                      onChange={(e) => setAllergenConfirmed(e.target.checked)}
-                    >
-                      <span style={{ fontSize: 12, color: 'var(--ec-danger)' }}>
-                        Tôi xác nhận đồng ý thanh toán dù có {allergenConflicts.length} suất chứa
-                        thành phần dị ứng đã cảnh báo.
-                      </span>
-                    </Checkbox>
-                  </div>
-                )}
 
                 {!sessionQuery.isLoading && !session ? (
                   <div
@@ -1054,7 +1174,6 @@ export function CartView() {
             }
             currentDishId={swapCurrentEntry?.dish?.id ?? null}
             candidates={swapCandidates}
-            declaredAllergenIds={declaredAllergenIds}
             remainingSwaps={Math.max(0, 3 - customCount)}
             isFillingEmptySlot={swapCurrentEntry?.dish === null}
             onConfirmSwap={handleConfirmSwapDish}

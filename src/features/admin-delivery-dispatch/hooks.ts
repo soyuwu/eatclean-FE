@@ -25,6 +25,7 @@ export function useRetryBookShipment(delivery_date: string) {
       void qc.invalidateQueries({ queryKey: adminDispatchKeys.byDate(delivery_date) })
       void qc.invalidateQueries({ queryKey: ['admin', 'production-packing'] })
       void qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+      void qc.invalidateQueries({ queryKey: ['my-orders'] })
     },
   })
 }

@@ -71,13 +71,74 @@ export async function getDeliveryDispatchData(
   )
 }
 
+function currentYyMm(): string {
+  const now = new Date()
+  return `${String(now.getFullYear()).slice(-2)}${String(now.getMonth() + 1).padStart(2, '0')}`
+}
+
+export function getWebhookEventBlockReason(
+  rec: DispatchDeliveryRecord,
+  event: SimulatedWebhookEvent,
+): string | null {
+  if (
+    rec.delivery_status === 'DELIVERED' ||
+    rec.delivery_status === 'FAILED' ||
+    rec.delivery_status === 'CANCELLED'
+  ) {
+    return 'Lần giao đã ở trạng thái kết thúc — không thể cập nhật thêm sự kiện vận chuyển.'
+  }
+  if (!rec.tracking_code) {
+    return 'Chưa có mã vận đơn hợp lệ (đang lỗi API đặt chuyến) — cần Quản trị viên đặt lại chuyến trước.'
+  }
+
+  if (event === 'PICKED_UP') {
+    if (rec.delivery_status === 'OUT_FOR_DELIVERY') {
+      return 'Tài xế đã nhận hàng và đang giao.'
+    }
+    if (rec.delivery_status !== 'PACKED') {
+      return 'Chặn bàn giao: Túi hàng chưa hoàn tất đóng gói (cần trạng thái Đã đóng gói).'
+    }
+    return null
+  }
+
+  if (event === 'DELIVERED') {
+    if (rec.delivery_status !== 'OUT_FOR_DELIVERY') {
+      return 'Chỉ được xác nhận giao thành công khi tài xế đã nhận hàng (Đang giao).'
+    }
+    return null
+  }
+
+  if (event === 'FAILED') {
+    if (rec.delivery_status !== 'OUT_FOR_DELIVERY') {
+      return 'Chỉ được ghi nhận giao thất bại khi tài xế đã nhận hàng (Đang giao).'
+    }
+    return null
+  }
+
+  if (event === 'CANCELLED') {
+    if (rec.delivery_status === 'OUT_FOR_DELIVERY') {
+      return 'Tài xế đã nhận hàng rời kho — không thể hủy chuyến đặt trước.'
+    }
+    if (
+      rec.delivery_status !== 'PLANNED' &&
+      rec.delivery_status !== 'IN_PRODUCTION' &&
+      rec.delivery_status !== 'PACKED'
+    ) {
+      return 'Chỉ hãng hủy chuyến khi đơn đang ở trạng thái Đã chốt / Đang chế biến / Đã đóng gói.'
+    }
+    return null
+  }
+
+  return null
+}
+
 export async function retryBookShipment(order_delivery_id: string): Promise<void> {
   if (isMockEnabled()) {
     await mockDelay(260)
     const all = loadAllByDate()
     const rec = findRecordAcrossDates(all, order_delivery_id)
     if (!rec) throw new Error('Không tìm thấy lần giao.')
-    const newTracking = `GRB-2611-${Math.floor(1000 + Math.random() * 8999)}`
+    const newTracking = `GRB-${currentYyMm()}-${Math.floor(1000 + Math.random() * 8999)}`
     rec.shipment_id = `shp-retry-${Date.now()}`
     rec.carrier_code = 'GRAB_EXPRESS'
     rec.carrier_name = 'GrabExpress'
@@ -110,8 +171,9 @@ export async function simulateCarrierWebhook(
     const all = loadAllByDate()
     const rec = findRecordAcrossDates(all, order_delivery_id)
     if (!rec) throw new Error('Không tìm thấy lần giao.')
-    if (event === 'PICKED_UP' && rec.delivery_status !== 'PACKED') {
-      throw new Error('Chặn bàn giao: Túi hàng chưa hoàn tất đóng gói.')
+    const blockReason = getWebhookEventBlockReason(rec, event)
+    if (blockReason) {
+      throw new Error(blockReason)
     }
 
     const nowIso = new Date().toISOString()
@@ -145,7 +207,7 @@ export async function simulateCarrierWebhook(
       )
     } else if (event === 'CANCELLED') {
       const oldTracking = rec.tracking_code
-      const nextTracking = `GRB-2611-${Math.floor(1000 + Math.random() * 8999)}`
+      const nextTracking = `GRB-${currentYyMm()}-${Math.floor(1000 + Math.random() * 8999)}`
       rec.rebooked_from_tracking_code = oldTracking
       rec.tracking_code = nextTracking
       rec.carrier_code = 'GRAB_EXPRESS'

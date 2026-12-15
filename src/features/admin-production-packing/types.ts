@@ -21,6 +21,13 @@ export interface BatchMaterialLot {
   expiry_date?: string
 }
 
+export interface BatchCustomerNote {
+  order_code: string
+  ship_to_name: string
+  meal_slot: 'BREAKFAST' | 'LUNCH' | 'DINNER'
+  note: string
+}
+
 export interface ProductionBatchDetail {
   id: string
   delivery_day_plan_id: string
@@ -40,6 +47,7 @@ export interface ProductionBatchDetail {
   cooked_at: string | null
   expiry_date: string | null
   material_lots: BatchMaterialLot[]
+  customer_notes?: BatchCustomerNote[]
 }
 
 export interface ColdStorageSlot {
@@ -72,6 +80,7 @@ export interface OrderPackingDetail {
   ship_to_phone: string
   ship_to_address: string
   zone_name: string
+  order_note?: string | null
   tracking_code: string | null
   delivery_status: DeliveryStatus
   packed_by_user_id: string | null

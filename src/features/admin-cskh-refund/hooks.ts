@@ -44,6 +44,7 @@ export function useCancelAdminOrder() {
       void queryClient.invalidateQueries({ queryKey: adminCskhKeys.refunds })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
       void queryClient.invalidateQueries({ queryKey: ['my-orders'] })
+      void queryClient.invalidateQueries({ queryKey: ['checkout'] })
       void queryClient.invalidateQueries({ queryKey: ['customer-support'] })
     },
   })

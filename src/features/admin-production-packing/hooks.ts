@@ -56,6 +56,8 @@ export function useTogglePackingItem(delivery_date: string) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminProductionKeys.byDate(delivery_date) })
       void qc.invalidateQueries({ queryKey: ['admin', 'support-cases'] })
+      void qc.invalidateQueries({ queryKey: ['admin', 'refunds'] })
+      void qc.invalidateQueries({ queryKey: ['customer-support'] })
       void qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
     },
   })
