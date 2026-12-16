@@ -315,13 +315,6 @@ export function getOrderCancelEligibility(
     return { canCancel: false, reason: 'Đơn hàng đã được hủy.' }
   }
   if (detail.order.status === 'PLACED') {
-    if (!isMockEnabled()) {
-      return {
-        canCancel: false,
-        reason:
-          'Đơn chờ thanh toán chưa hỗ trợ hủy trực tiếp — đơn sẽ tự động hủy sau 24 giờ nếu không chuyển khoản.',
-      }
-    }
     return { canCancel: true, reason: null }
   }
   if (detail.order.status !== 'CONFIRMED') {

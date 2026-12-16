@@ -51,7 +51,7 @@ export function LoginView() {
           : err instanceof Error
             ? err.message
             : 'Đăng nhập không thành công.'
-      message.error(errorMessage)
+      message.error({ key: 'login-error', content: errorMessage })
     }
   }
 
@@ -73,7 +73,7 @@ export function LoginView() {
           : err instanceof Error
             ? err.message
             : 'Đăng nhập không thành công.'
-      message.error(errorMessage)
+      message.error({ key: 'login-error', content: errorMessage })
     }
   }
 
@@ -158,6 +158,7 @@ export function LoginView() {
           </Form.Item>
 
           <Form.Item
+            className="ec-login-password-item"
             name="password"
             label={
               <div
@@ -166,6 +167,7 @@ export function LoginView() {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
+                  gap: 12,
                 }}
               >
                 <span>Mật khẩu</span>

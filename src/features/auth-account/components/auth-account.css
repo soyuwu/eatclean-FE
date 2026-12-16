@@ -43,6 +43,10 @@
   padding: 24px 20px;
 }
 
+.ec-login-password-item .ant-form-item-label > label {
+  width: 100%;
+}
+
 /* Demo RBAC quick-select grid */
 .ec-demo-roles-grid {
   display: grid;
