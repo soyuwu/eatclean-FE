@@ -14,6 +14,7 @@ import {
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useAdminContext } from '../../../shared/admin/AdminContext'
+import { ApiError } from '../../../shared/api/client'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import type { RoleCode, UserStatus } from '../../auth-account'
 import {
@@ -124,6 +125,10 @@ export function AdminSystemView({ searchKeyword = '' }: AdminSystemViewProps) {
       )
       setModalOpen(false)
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        message.error('Email này đã tồn tại trên hệ thống. Vui lòng sử dụng địa chỉ email khác.')
+        return
+      }
       message.error(err instanceof Error ? err.message : 'Không thể lưu tài khoản')
     }
   }

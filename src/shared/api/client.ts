@@ -59,6 +59,49 @@ export function getApiBaseUrl(): string {
   return baseUrl
 }
 
+function localizeApiErrorMessage(joinedMsg: string, status: number): string {
+  const normalized = joinedMsg.trim().toLowerCase()
+
+  if (normalized === 'email already registered') {
+    return 'Email này đã được đăng ký tài khoản EATCLEAN. Vui lòng dùng email khác hoặc đăng nhập.'
+  }
+  if (normalized === 'conflicting record' || normalized === 'conflict') {
+    return 'Dữ liệu bị trùng lặp với bản ghi đã tồn tại (email hoặc mã đã được sử dụng).'
+  }
+  if (normalized === 'invalid credentials') {
+    return 'Email hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại.'
+  }
+  if (normalized === 'account inactive' || normalized === 'account locked') {
+    return 'Tài khoản hiện đang bị khóa hoặc ngừng hoạt động.'
+  }
+  if (normalized === 'forbidden' || normalized === 'forbidden resource') {
+    return 'Bạn không có quyền thực hiện thao tác này.'
+  }
+  if (normalized === 'not found') {
+    return 'Không tìm thấy dữ liệu yêu cầu.'
+  }
+  if (normalized === 'bad request') {
+    return 'Dữ liệu gửi lên chưa hợp lệ. Vui lòng kiểm tra lại thông tin.'
+  }
+
+  if (joinedMsg && normalized !== 'unauthorized') {
+    return joinedMsg
+  }
+  if (status === 401) {
+    return 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.'
+  }
+  if (status === 403) {
+    return 'Bạn không có quyền thực hiện thao tác này.'
+  }
+  if (status === 404) {
+    return 'Không tìm thấy dữ liệu yêu cầu.'
+  }
+  if (status === 409) {
+    return 'Dữ liệu bị trùng lặp hoặc xung đột với bản ghi đã có.'
+  }
+  return joinedMsg || `Hệ thống gặp sự cố (HTTP ${status}). Vui lòng thử lại.`
+}
+
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   const baseUrl = getApiBaseUrl()
   const normalizedPath = path.startsWith('/') ? path : `/${path}`
@@ -106,16 +149,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
       : typeof rawMsg === 'string' && rawMsg.trim()
         ? rawMsg.trim()
         : ''
-    const resolvedMessage =
-      joinedMsg && joinedMsg.toLowerCase() !== 'unauthorized'
-        ? joinedMsg
-        : response.status === 401
-          ? 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.'
-          : response.status === 403
-            ? 'Bạn không có quyền thực hiện thao tác này.'
-            : response.status === 404
-              ? 'Không tìm thấy dữ liệu yêu cầu.'
-              : joinedMsg || `API trả về HTTP ${response.status}`
+    const resolvedMessage = localizeApiErrorMessage(joinedMsg, response.status)
     throw new ApiError(resolvedMessage, response.status, errorDetails)
   }
 
