@@ -935,7 +935,7 @@ export function TdeeSurveyView() {
                               >
                                 Chọn gói này &amp; Xem thực đơn
                               </Button>
-                              <Button size="large" onClick={() => navigate('/menu')}>
+                              <Button size="large" onClick={() => navigate('/order')}>
                                 Xem đủ 9 gói
                               </Button>
                             </div>
