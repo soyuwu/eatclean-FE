@@ -14,12 +14,12 @@ export interface Shipment {
   id: string
   order_delivery_id: string
   carrier_id: string
-  carrier_code: 'AHAMOVE' | 'GRAB_EXPRESS'
+  carrier_code: 'AHAMOVE' | 'GRAB_EXPRESS' | 'SIMULATED'
   carrier_name: string
   tracking_code: string
   fee: number
   is_simulated: boolean
-  is_active: 1 | null
+  is_active: boolean | null
   status: ShipmentStatus
   booked_at: string
 }

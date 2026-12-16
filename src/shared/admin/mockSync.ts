@@ -1309,7 +1309,7 @@ export function buildCustomerShipmentFromDispatch(
     tracking_code: dispatchRec.tracking_code,
     fee: deliveryFee,
     is_simulated: true,
-    is_active: 1,
+    is_active: true,
     status: dispatchRec.shipment_status ?? 'BOOKED',
     booked_at: earliestEvent?.occurred_at ?? new Date().toISOString(),
   }
