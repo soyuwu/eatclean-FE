@@ -6,14 +6,7 @@ import {
   syncAuthUserToAdminCatalog,
   writeUserProfile,
 } from '../../shared/admin/mockSync'
-import { setActiveCartUserId } from '../cart-checkout/cartStore'
-import {
-  apiRequest,
-  clearAuthAccessToken,
-  isMockEnabled,
-  mockDelay,
-  setAuthAccessToken,
-} from '../../shared/api/client'
+import { apiRequest, isMockEnabled, mockDelay, saveLiveToken, clearLiveToken } from '../../shared/api/client'
 import {
   DEMO_ACCOUNT_PRESETS,
   INITIAL_CUSTOMER_ADDRESSES,
@@ -132,14 +125,7 @@ export async function getCurrentSession(signal?: AbortSignal): Promise<AuthSessi
     await mockDelay(120, signal)
     return getMockSession()
   }
-  const session = await apiRequest<AuthSession | null>('/auth/me', { signal })
-  if (!session) {
-    clearAuthAccessToken()
-    setActiveCartUserId(null)
-  } else {
-    setActiveCartUserId(session.user.id)
-  }
-  return session
+  return apiRequest<AuthSession | null>('/auth/me', { signal })
 }
 
 export async function login(payload: LoginRequest): Promise<AuthSession> {
@@ -168,8 +154,7 @@ export async function login(payload: LoginRequest): Promise<AuthSession> {
     method: 'POST',
     body: payload,
   })
-  setAuthAccessToken(session.access_token)
-  setActiveCartUserId(session.user.id)
+  saveLiveToken(session.access_token)
   return session
 }
 
@@ -210,8 +195,7 @@ export async function register(payload: RegisterRequest): Promise<AuthSession> {
     method: 'POST',
     body: payload,
   })
-  setAuthAccessToken(session.access_token)
-  setActiveCartUserId(session.user.id)
+  saveLiveToken(session.access_token)
   return session
 }
 
@@ -240,12 +224,7 @@ export async function logout(): Promise<void> {
     return
   }
 
-  try {
-    await apiRequest<void>('/auth/logout', { method: 'POST' })
-  } finally {
-    clearAuthAccessToken()
-    setActiveCartUserId(null)
-  }
+  try { await apiRequest<void>('/auth/logout', { method: 'POST' }) } finally { clearLiveToken() }
 }
 
 export async function getDeliveryZones(signal?: AbortSignal): Promise<DeliveryZone[]> {
