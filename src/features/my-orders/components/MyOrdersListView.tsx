@@ -256,7 +256,11 @@ export function MyOrdersListView() {
                       className="tabular-nums"
                       style={{ fontSize: 18, fontWeight: 800, color: 'var(--ec-primary)' }}
                     >
-                      {formatVnd(item.total_paid_amount)}
+                      {formatVnd(
+                        item.order.status === 'PLACED'
+                          ? item.payment.amount
+                          : item.total_paid_amount || item.payment.amount,
+                      )}
                     </div>
                     <div style={{ display: 'flex', gap: 8 }}>
                       {item.order.status === 'PLACED' ? (

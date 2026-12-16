@@ -173,7 +173,7 @@ export function WeeklyMenuTableView() {
             </div>
           }
           width={520}
-          destroyOnClose
+          destroyOnHidden
         >
           {activeDish && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>

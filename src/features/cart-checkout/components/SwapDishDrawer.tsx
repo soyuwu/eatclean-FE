@@ -68,7 +68,7 @@ export function SwapDishDrawer({
       onClose={onClose}
       title={`Đổi món · ${MEAL_SLOT_LABEL[mealSlot]}`}
       width={460}
-      destroyOnClose
+      destroyOnHidden
       footer={
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
           <Button type="default" onClick={onClose}>

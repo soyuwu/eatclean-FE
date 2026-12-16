@@ -6,7 +6,14 @@ import {
   syncAuthUserToAdminCatalog,
   writeUserProfile,
 } from '../../shared/admin/mockSync'
-import { apiRequest, isMockEnabled, mockDelay } from '../../shared/api/client'
+import { setActiveCartUserId } from '../cart-checkout/cartStore'
+import {
+  apiRequest,
+  clearAuthAccessToken,
+  isMockEnabled,
+  mockDelay,
+  setAuthAccessToken,
+} from '../../shared/api/client'
 import {
   DEMO_ACCOUNT_PRESETS,
   INITIAL_CUSTOMER_ADDRESSES,
@@ -125,7 +132,14 @@ export async function getCurrentSession(signal?: AbortSignal): Promise<AuthSessi
     await mockDelay(120, signal)
     return getMockSession()
   }
-  return apiRequest<AuthSession | null>('/auth/me', { signal })
+  const session = await apiRequest<AuthSession | null>('/auth/me', { signal })
+  if (!session) {
+    clearAuthAccessToken()
+    setActiveCartUserId(null)
+  } else {
+    setActiveCartUserId(session.user.id)
+  }
+  return session
 }
 
 export async function login(payload: LoginRequest): Promise<AuthSession> {
@@ -150,10 +164,13 @@ export async function login(payload: LoginRequest): Promise<AuthSession> {
     return session
   }
 
-  return apiRequest<AuthSession>('/auth/login', {
+  const session = await apiRequest<AuthSession>('/auth/login', {
     method: 'POST',
     body: payload,
   })
+  setAuthAccessToken(session.access_token)
+  setActiveCartUserId(session.user.id)
+  return session
 }
 
 export async function register(payload: RegisterRequest): Promise<AuthSession> {
@@ -189,10 +206,13 @@ export async function register(payload: RegisterRequest): Promise<AuthSession> {
     return session
   }
 
-  return apiRequest<AuthSession>('/auth/register', {
+  const session = await apiRequest<AuthSession>('/auth/register', {
     method: 'POST',
     body: payload,
   })
+  setAuthAccessToken(session.access_token)
+  setActiveCartUserId(session.user.id)
+  return session
 }
 
 export async function requestPasswordReset(
@@ -220,7 +240,12 @@ export async function logout(): Promise<void> {
     return
   }
 
-  await apiRequest<void>('/auth/logout', { method: 'POST' })
+  try {
+    await apiRequest<void>('/auth/logout', { method: 'POST' })
+  } finally {
+    clearAuthAccessToken()
+    setActiveCartUserId(null)
+  }
 }
 
 export async function getDeliveryZones(signal?: AbortSignal): Promise<DeliveryZone[]> {

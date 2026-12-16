@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { getAuthAccessToken, isMockEnabled } from '../../shared/api/client'
 import type { PackageDetail } from '../meal-catalog'
 import { findNextUnlockedStartDate } from './api'
 
@@ -21,18 +22,48 @@ export interface ShoppingCartItem {
 const LEGACY_CART_ITEMS_KEY = 'eatclean_shopping_cart_items_v1'
 const CART_BY_OWNER_STORAGE_KEY = 'eatclean_shopping_cart_by_owner_v2'
 const SESSION_STORAGE_KEY = 'eatclean_mock_session_v1'
+const ACTIVE_USER_ID_KEY = 'eatclean_active_user_id_v1'
 const DRAFT_SELECTION_KEY = 'eatclean_selected_plan_draft_v1'
 const CART_EVENT_NAME = 'eatclean:cart-updated'
 const DEFAULT_ZONE_ID = '01937002-0000-7000-8000-000000000001'
 
+export function setActiveCartUserId(userId: string | null): void {
+  if (typeof window === 'undefined') return
+  try {
+    const prev = window.localStorage.getItem(ACTIVE_USER_ID_KEY)
+    const next = userId && userId.trim() ? userId.trim() : null
+    if (next) {
+      window.localStorage.setItem(ACTIVE_USER_ID_KEY, next)
+    } else {
+      window.localStorage.removeItem(ACTIVE_USER_ID_KEY)
+    }
+    if (prev !== next) {
+      emitCartChanged()
+    }
+  } catch {
+    // ignore
+  }
+}
+
 function getActiveCartOwnerKey(): string {
   if (typeof window === 'undefined') return 'guest'
   try {
-    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY)
-    if (!raw) return 'guest'
-    const parsed = JSON.parse(raw) as { user?: { id?: string } }
-    if (parsed?.user?.id) {
-      return `user:${parsed.user.id}`
+    if (isMockEnabled()) {
+      const raw = window.localStorage.getItem(SESSION_STORAGE_KEY)
+      if (!raw) return 'guest'
+      const parsed = JSON.parse(raw) as { user?: { id?: string } }
+      if (parsed?.user?.id) {
+        return `user:${parsed.user.id}`
+      }
+      return 'guest'
+    }
+
+    // Live API mode: never fall back to leftover eatclean_mock_session_v1 from prior mock sessions.
+    // Only scope to user:<id> when a live access token is present.
+    const token = getAuthAccessToken()
+    const activeUserId = window.localStorage.getItem(ACTIVE_USER_ID_KEY)
+    if (token && activeUserId && activeUserId.trim()) {
+      return `user:${activeUserId.trim()}`
     }
   } catch {
     // ignore

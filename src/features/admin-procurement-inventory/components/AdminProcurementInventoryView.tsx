@@ -9,12 +9,14 @@ import {
   Modal,
   Select,
   Skeleton,
+  Space,
   Table,
   Tabs,
   Tooltip,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useAdminContext } from '../../../shared/admin/AdminContext'
+import { isMockEnabled } from '../../../shared/api/client'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import { formatDateTimeVn, formatDateVn, formatVnd } from '../../../shared/utils/format'
 import { useProductionPacking } from '../../admin-production-packing/hooks'
@@ -357,18 +359,36 @@ export function AdminProcurementInventoryView({
     }
   }
 
-  const openSupplierModal = (sup: Supplier | null) => {
-    setEditingSupplier(sup)
-    if (sup) {
+  useEffect(() => {
+    if (!createPoModalOpen) return
+    manualPoForm.resetFields()
+    manualPoForm.setFieldsValue({
+      supplier_id:
+        suppliers.find((s) => !pausedSupplierIds.has(s.id))?.id ?? suppliers[0]?.id,
+      po_type: 'DRY_PACKAGING',
+      expected_date: todayIso,
+      unit: 'kg',
+      ordered_qty: 10,
+      unit_price: 50000,
+    })
+  }, [createPoModalOpen, manualPoForm, suppliers, pausedSupplierIds, todayIso])
+
+  useEffect(() => {
+    if (!supplierModalOpen) return
+    if (editingSupplier) {
       supplierForm.setFieldsValue({
-        name: sup.name,
-        email: sup.email ?? '',
-        phone: sup.phone ?? '',
-        address: sup.address ?? '',
+        name: editingSupplier.name,
+        email: editingSupplier.email ?? '',
+        phone: editingSupplier.phone ?? '',
+        address: editingSupplier.address ?? '',
       })
     } else {
       supplierForm.resetFields()
     }
+  }, [supplierModalOpen, editingSupplier, supplierForm])
+
+  const openSupplierModal = (sup: Supplier | null) => {
+    setEditingSupplier(sup)
     setSupplierModalOpen(true)
   }
 
@@ -736,20 +756,7 @@ export function AdminProcurementInventoryView({
                       <Button
                         type="primary"
                         disabled={!isAdmin}
-                        onClick={() => {
-                          manualPoForm.resetFields()
-                          manualPoForm.setFieldsValue({
-                            supplier_id:
-                              suppliers.find((s) => !pausedSupplierIds.has(s.id))?.id ??
-                              suppliers[0]?.id,
-                            po_type: 'DRY_PACKAGING',
-                            expected_date: todayIso,
-                            unit: 'kg',
-                            ordered_qty: 10,
-                            unit_price: 50000,
-                          })
-                          setCreatePoModalOpen(true)
-                        }}
+                        onClick={() => setCreatePoModalOpen(true)}
                       >
                         + Tạo PO thủ công
                       </Button>
@@ -999,7 +1006,7 @@ export function AdminProcurementInventoryView({
                                           }))
                                         }
                                         style={{ width: '100%' }}
-                                        addonAfter={item.unit}
+                                        suffix={item.unit}
                                       />
                                     </div>
                                     <div>
@@ -1102,24 +1109,26 @@ export function AdminProcurementInventoryView({
                                 }
                                 tone="brand"
                               />
-                              <Tooltip
-                                title={
-                                  !isAdmin
-                                    ? 'Chỉ Quản trị viên mới được đóng PO nhận thiếu thủ công'
-                                    : undefined
-                                }
-                              >
-                                <span>
-                                  <Button
-                                    size="small"
-                                    disabled={!isAdmin}
-                                    loading={closeShortPoMutation.isPending}
-                                    onClick={() => void handleCloseShortPo(activePo)}
-                                  >
-                                    Đóng – nhận thiếu
-                                  </Button>
-                                </span>
-                              </Tooltip>
+                              {isMockEnabled() && (
+                                <Tooltip
+                                  title={
+                                    !isAdmin
+                                      ? 'Chỉ Quản trị viên mới được đóng PO nhận thiếu thủ công'
+                                      : undefined
+                                  }
+                                >
+                                  <span>
+                                    <Button
+                                      size="small"
+                                      disabled={!isAdmin}
+                                      loading={closeShortPoMutation.isPending}
+                                      onClick={() => void handleCloseShortPo(activePo)}
+                                    >
+                                      Đóng – nhận thiếu
+                                    </Button>
+                                  </span>
+                                </Tooltip>
+                              )}
                             </div>
                           ) : (
                             <div className="ec-shortage-options-grid">
@@ -1357,7 +1366,7 @@ export function AdminProcurementInventoryView({
         open={createPoModalOpen}
         onCancel={() => setCreatePoModalOpen(false)}
         footer={null}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form<CreateManualPoPayload>
           form={manualPoForm}
@@ -1379,7 +1388,11 @@ export function AdminProcurementInventoryView({
           </Form.Item>
 
           <div className="ec-grid-2">
-            <Form.Item name="po_type" label="Loại hàng" rules={[{ required: true }]}>
+            <Form.Item
+              name="po_type"
+              label="Loại hàng"
+              rules={[{ required: true, message: 'Vui lòng chọn loại hàng' }]}
+            >
               <Select
                 options={[
                   { value: 'FRESH', label: 'Tươi sống' },
@@ -1390,7 +1403,7 @@ export function AdminProcurementInventoryView({
             <Form.Item
               name="expected_date"
               label="Ngày dự kiến nhận"
-              rules={[{ required: true, message: 'Chọn ngày dự kiến nhận' }]}
+              rules={[{ required: true, message: 'Vui lòng chọn ngày dự kiến nhận' }]}
             >
               <Input type="date" />
             </Form.Item>
@@ -1399,7 +1412,7 @@ export function AdminProcurementInventoryView({
           <Form.Item
             name="ingredient_name"
             label="Tên nguyên liệu / vật tư"
-            rules={[{ required: true, message: 'Nhập tên nguyên liệu' }]}
+            rules={[{ required: true, message: 'Vui lòng nhập tên nguyên liệu' }]}
           >
             <Input placeholder="VD: Hộp bã mía 2 ngăn hoặc Gạo lứt tím" />
           </Form.Item>
@@ -1408,14 +1421,22 @@ export function AdminProcurementInventoryView({
             <Form.Item
               name="ordered_qty"
               label="Số lượng đặt"
-              rules={[{ required: true, message: 'Nhập số lượng' }]}
+              rules={[{ required: true, message: 'Vui lòng nhập số lượng' }]}
             >
               <InputNumber min={0.5} step={1} style={{ width: '100%' }} className="tabular-nums" />
             </Form.Item>
-            <Form.Item name="unit" label="Đơn vị" rules={[{ required: true }]}>
+            <Form.Item
+              name="unit"
+              label="Đơn vị"
+              rules={[{ required: true, message: 'Vui lòng nhập đơn vị tính' }]}
+            >
               <Input placeholder="kg / cái / thùng" />
             </Form.Item>
-            <Form.Item name="unit_price" label="Đơn giá (VND)" rules={[{ required: true }]}>
+            <Form.Item
+              name="unit_price"
+              label="Đơn giá (VND)"
+              rules={[{ required: true, message: 'Vui lòng nhập đơn giá' }]}
+            >
               <InputNumber min={0} step={5000} style={{ width: '100%' }} className="tabular-nums" />
             </Form.Item>
           </div>
@@ -1619,15 +1640,19 @@ export function AdminProcurementInventoryView({
                 { value: 'DISCARD_DAMAGED', label: 'Hủy do hư hỏng' },
               ]}
             />
-            <InputNumber
-              min={0.1}
-              max={discardLot.quantity_on_hand}
-              step={0.5}
-              value={discardQty}
-              onChange={(v) => setDiscardQty(Number(v ?? 0))}
-              style={{ width: '100%' }}
-              addonAfter={discardLot.unit}
-            />
+            <Space.Compact style={{ width: '100%' }}>
+              <InputNumber
+                min={0.1}
+                max={discardLot.quantity_on_hand}
+                step={0.5}
+                value={discardQty}
+                onChange={(v) => setDiscardQty(Number(v ?? 0))}
+                style={{ width: '100%' }}
+              />
+              <Button disabled style={{ pointerEvents: 'none', color: 'var(--ec-text-secondary)' }}>
+                {discardLot.unit}
+              </Button>
+            </Space.Compact>
           </div>
         )}
       </Modal>
@@ -1638,7 +1663,7 @@ export function AdminProcurementInventoryView({
         open={supplierModalOpen}
         onCancel={() => setSupplierModalOpen(false)}
         footer={null}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form<CreateSupplierPayload>
           form={supplierForm}

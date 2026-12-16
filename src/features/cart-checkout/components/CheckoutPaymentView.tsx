@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { App as AntdApp, Button, Skeleton } from 'antd'
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 import { isDeliveryDatePlanLocked } from '../../../shared/admin/mockSync'
-import { isMockEnabled } from '../../../shared/api/client'
+import { ApiError, isMockEnabled } from '../../../shared/api/client'
 import { OrderStepProgress, QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import { formatDateVn, formatVnd } from '../../../shared/utils/format'
 import {
@@ -85,6 +85,7 @@ function VietQrGraphic({ code }: { code: string }) {
 
 export function CheckoutPaymentView() {
   const { orderCode = '' } = useParams<{ orderCode: string }>()
+  const location = useLocation()
   const { message } = AntdApp.useApp()
   const [nowMs, setNowMs] = useState(() => Date.now())
 
@@ -94,6 +95,9 @@ export function CheckoutPaymentView() {
   const recreateLinkMutation = useRecreatePaymentLink(orderCode)
 
   const record = orderQuery.data
+  const queryError = orderQuery.error
+  const isAuthError = queryError instanceof ApiError && queryError.status === 401
+  const isNotFoundError = queryError instanceof ApiError && queryError.status === 404
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
@@ -115,6 +119,8 @@ export function CheckoutPaymentView() {
         .filter((dateIso) => isDeliveryDatePlanLocked(dateIso))
     : []
   const hasLockedDeliveryDate = !isCancelled && !isPaid && lockedDeliveryDates.length > 0
+  const paymentInstruction = record?.payment_instruction ?? null
+  const canSimulatePayment = isMockEnabled() || Boolean(record?.payment_simulation_enabled)
 
   const handleSimulatePaid = async () => {
     try {
@@ -146,16 +152,30 @@ export function CheckoutPaymentView() {
   return (
     <QueryStateBoundary
       isLoading={orderQuery.isLoading}
-      isError={orderQuery.isError}
+      isError={orderQuery.isError && !isAuthError && !isNotFoundError}
       error={orderQuery.error}
       onRetry={() => void orderQuery.refetch()}
-      isEmpty={!record}
-      emptyTitle="Không tìm thấy giao dịch thanh toán"
-      emptyDescription="Đơn hàng không tồn tại, chưa được khởi tạo hoặc không thuộc tài khoản đang đăng nhập."
+      isEmpty={!record || isAuthError || isNotFoundError}
+      emptyTitle={
+        isAuthError
+          ? 'Vui lòng đăng nhập để xem thanh toán'
+          : 'Không tìm thấy giao dịch thanh toán'
+      }
+      emptyDescription={
+        isAuthError
+          ? 'Bạn cần đăng nhập đúng tài khoản đã đặt đơn hàng này để xem mã VietQR và trạng thái thanh toán.'
+          : 'Đơn hàng không tồn tại, chưa được khởi tạo hoặc không thuộc tài khoản đang đăng nhập.'
+      }
       emptyAction={
-        <Link to="/cart">
-          <Button type="primary">Quay về giỏ món</Button>
-        </Link>
+        isAuthError ? (
+          <Link to="/login" state={{ from: `${location.pathname}${location.search}` }}>
+            <Button type="primary">Đăng nhập ngay</Button>
+          </Link>
+        ) : (
+          <Link to="/orders">
+            <Button type="primary">Xem đơn hàng của tôi</Button>
+          </Link>
+        )
       }
       loadingSkeleton={
         <div className="ec-cart-section-card">
@@ -296,45 +316,81 @@ export function CheckoutPaymentView() {
                 </div>
 
                 <div className="ec-qr-frame" style={{ opacity: isExpired ? 0.35 : 1 }}>
-                  <VietQrGraphic code={record.order.order_code} />
+                  {paymentInstruction?.qr_url ? (
+                    <img
+                      src={paymentInstruction.qr_url}
+                      alt={`Mã VietQR cho đơn ${record.order.order_code}`}
+                      width={200}
+                      height={200}
+                      style={{ display: 'block', objectFit: 'contain', borderRadius: 8 }}
+                    />
+                  ) : (
+                    <VietQrGraphic code={record.order.order_code} />
+                  )}
                 </div>
 
                 <div
                   className="tabular-nums"
                   style={{ fontSize: 28, fontWeight: 800, color: 'var(--ec-primary)' }}
                 >
-                  {formatVnd(record.payment.amount)}
+                  {formatVnd(paymentInstruction?.amount ?? record.payment.amount)}
                 </div>
 
-                <div
-                  style={{
-                    width: '100%',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 8,
-                    paddingTop: 14,
-                    borderTop: '1px solid var(--ec-storefront-border)',
-                  }}
-                >
-                  <div className="ec-summary-row">
-                    <span className="ec-meta-text">Ngân hàng</span>
-                    <strong>Vietcombank (CN TP.HCM)</strong>
+                {!isMockEnabled() && !paymentInstruction ? (
+                  <div
+                    style={{
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      backgroundColor: '#FFFBEB',
+                      border: '1px solid #FDE68A',
+                      fontSize: 12.5,
+                      color: '#92400E',
+                      textAlign: 'center',
+                    }}
+                  >
+                    Máy chủ chưa cấu hình thông tin tài khoản nhận chuyển khoản SePay.
+                    {canSimulatePayment
+                      ? ' Bạn vẫn có thể dùng nút mô phỏng thanh toán bên dưới để kiểm thử.'
+                      : ''}
                   </div>
-                  <div className="ec-summary-row">
-                    <span className="ec-meta-text">Số tài khoản</span>
-                    <strong className="tabular-nums">1038 6868 9999</strong>
+                ) : (
+                  <div
+                    style={{
+                      width: '100%',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                      paddingTop: 14,
+                      borderTop: '1px solid var(--ec-storefront-border)',
+                    }}
+                  >
+                    <div className="ec-summary-row">
+                      <span className="ec-meta-text">Ngân hàng</span>
+                      <strong>
+                        {paymentInstruction?.bank_name ?? 'Vietcombank (CN TP.HCM)'}
+                      </strong>
+                    </div>
+                    <div className="ec-summary-row">
+                      <span className="ec-meta-text">Số tài khoản</span>
+                      <strong className="tabular-nums">
+                        {paymentInstruction?.account_number ?? '1038 6868 9999'}
+                      </strong>
+                    </div>
+                    <div className="ec-summary-row">
+                      <span className="ec-meta-text">Chủ tài khoản</span>
+                      <strong>
+                        {paymentInstruction?.account_name ?? 'CONG TY TNHH EATCLEAN TP.HCM'}
+                      </strong>
+                    </div>
+                    <div className="ec-summary-row">
+                      <span className="ec-meta-text">Nội dung chuyển khoản</span>
+                      <strong className="tabular-nums" style={{ color: 'var(--ec-primary)' }}>
+                        {paymentInstruction?.transfer_content ?? record.order.order_code}
+                      </strong>
+                    </div>
                   </div>
-                  <div className="ec-summary-row">
-                    <span className="ec-meta-text">Chủ tài khoản</span>
-                    <strong>CONG TY TNHH EATCLEAN TP.HCM</strong>
-                  </div>
-                  <div className="ec-summary-row">
-                    <span className="ec-meta-text">Nội dung chuyển khoản</span>
-                    <strong className="tabular-nums" style={{ color: 'var(--ec-primary)' }}>
-                      {record.order.order_code}
-                    </strong>
-                  </div>
-                </div>
+                )}
 
                 {hasLockedDeliveryDate ? (
                   <div
@@ -387,7 +443,7 @@ export function CheckoutPaymentView() {
                       Tạo lại mã thanh toán mới
                     </Button>
                   </div>
-                ) : isMockEnabled() ? (
+                ) : canSimulatePayment ? (
                   <div
                     style={{
                       width: '100%',

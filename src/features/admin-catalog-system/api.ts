@@ -52,6 +52,7 @@ export interface UpsertAdminUserPayload {
   phone: string | null
   role_code: RoleCode
   status: UserStatus
+  password?: string
 }
 
 export async function upsertAdminUser(payload: UpsertAdminUserPayload): Promise<AdminUserItem> {
@@ -95,13 +96,24 @@ export async function upsertAdminUser(payload: UpsertAdminUserPayload): Promise<
     return created
   }
 
+  const userBody: Record<string, unknown> = {
+    full_name: payload.full_name.trim(),
+    email: payload.email.trim().toLowerCase(),
+    phone: payload.phone?.trim() || null,
+    role_code: payload.role_code,
+    status: payload.status,
+  }
+  if (typeof payload.password === 'string' && payload.password.length > 0) {
+    userBody.password = payload.password
+  }
+
   if (payload.id) {
-    return apiRequest<AdminUserItem>(`/admin/users/${payload.id}`, {
+    return apiRequest<AdminUserItem>(`/admin/users/${encodeURIComponent(payload.id)}`, {
       method: 'PUT',
-      body: payload,
+      body: userBody,
     })
   }
-  return apiRequest<AdminUserItem>('/admin/users', { method: 'POST', body: payload })
+  return apiRequest<AdminUserItem>('/admin/users', { method: 'POST', body: userBody })
 }
 
 export async function updateUserRoleOrStatus(
@@ -176,9 +188,10 @@ export async function upsertAdminPackage(
     saveMock(data)
     return created
   }
+  const { id: pkgId, ...pkgBody } = payload
   return apiRequest<AdminPackageItem>(
-    payload.id ? `/admin/packages/${payload.id}` : '/admin/packages',
-    { method: payload.id ? 'PUT' : 'POST', body: payload },
+    pkgId ? `/admin/packages/${encodeURIComponent(pkgId)}` : '/admin/packages',
+    { method: pkgId ? 'PUT' : 'POST', body: pkgBody },
   )
 }
 
@@ -212,9 +225,10 @@ export async function upsertAdminAddOn(payload: UpsertAdminAddOnPayload): Promis
     saveMock(data)
     return created
   }
+  const { id: addOnId, ...addOnBody } = payload
   return apiRequest<AdminAddOnItem>(
-    payload.id ? `/admin/add-ons/${payload.id}` : '/admin/add-ons',
-    { method: payload.id ? 'PUT' : 'POST', body: payload },
+    addOnId ? `/admin/add-ons/${encodeURIComponent(addOnId)}` : '/admin/add-ons',
+    { method: addOnId ? 'PUT' : 'POST', body: addOnBody },
   )
 }
 
@@ -264,9 +278,10 @@ export async function upsertAdminDish(payload: UpsertAdminDishPayload): Promise<
     saveMock(data)
     return created
   }
+  const { id: dishId, ...dishBody } = payload
   return apiRequest<AdminDishItem>(
-    payload.id ? `/admin/dishes/${payload.id}` : '/admin/dishes',
-    { method: payload.id ? 'PUT' : 'POST', body: payload },
+    dishId ? `/admin/dishes/${encodeURIComponent(dishId)}` : '/admin/dishes',
+    { method: dishId ? 'PUT' : 'POST', body: dishBody },
   )
 }
 
@@ -380,9 +395,10 @@ export async function upsertWeeklyMenu(
     return created
   }
 
+  const { id: menuId, ...menuBody } = payload
   return apiRequest<AdminWeeklyMenuItem>(
-    payload.id ? `/admin/weekly-menus/${payload.id}` : '/admin/weekly-menus',
-    { method: payload.id ? 'PUT' : 'POST', body: payload },
+    menuId ? `/admin/weekly-menus/${encodeURIComponent(menuId)}` : '/admin/weekly-menus',
+    { method: menuId ? 'PUT' : 'POST', body: menuBody },
   )
 }
 

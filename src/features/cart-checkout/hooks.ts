@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { isMockEnabled } from '../../shared/api/client'
 import {
   createOrderAndPayment,
   expirePaymentLink,
@@ -10,7 +11,7 @@ import {
   recreatePaymentLink,
   simulatePaymentSuccess,
 } from './api'
-import type { CreateOrderRequest } from './types'
+import type { CheckoutOrderRecord, CreateOrderRequest } from './types'
 
 export const cartCheckoutKeys = {
   addOns: ['cart', 'add-ons'] as const,
@@ -52,6 +53,12 @@ export function useCheckoutOrder(orderCode: string) {
     queryKey: cartCheckoutKeys.checkoutOrder(orderCode),
     queryFn: ({ signal }) => getCheckoutOrder(orderCode, signal),
     enabled: Boolean(orderCode),
+    refetchInterval: (query) => {
+      if (isMockEnabled()) return false
+      const data = query.state.data
+      if (!data) return false
+      return data.order.status === 'PLACED' && data.payment.status === 'UNPAID' ? 5000 : false
+    },
   })
 }
 
@@ -73,7 +80,15 @@ export function useSimulatePaymentSuccess(orderCode: string) {
   return useMutation({
     mutationFn: () => simulatePaymentSuccess(orderCode),
     onSuccess: (updated) => {
-      queryClient.setQueryData(cartCheckoutKeys.checkoutOrder(orderCode), updated)
+      queryClient.setQueryData<CheckoutOrderRecord | null>(
+        cartCheckoutKeys.checkoutOrder(orderCode),
+        (prev) => ({
+          ...updated,
+          payment_simulation_enabled:
+            updated.payment_simulation_enabled ?? prev?.payment_simulation_enabled,
+          payment_instruction: updated.payment_instruction ?? prev?.payment_instruction,
+        }),
+      )
       void queryClient.invalidateQueries({ queryKey: ['my-orders'] })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'orders'] })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'planning'] })
@@ -87,7 +102,15 @@ export function useExpirePaymentLink(orderCode: string) {
   return useMutation({
     mutationFn: () => expirePaymentLink(orderCode),
     onSuccess: (updated) => {
-      queryClient.setQueryData(cartCheckoutKeys.checkoutOrder(orderCode), updated)
+      queryClient.setQueryData<CheckoutOrderRecord | null>(
+        cartCheckoutKeys.checkoutOrder(orderCode),
+        (prev) => ({
+          ...updated,
+          payment_simulation_enabled:
+            updated.payment_simulation_enabled ?? prev?.payment_simulation_enabled,
+          payment_instruction: updated.payment_instruction ?? prev?.payment_instruction,
+        }),
+      )
       void queryClient.invalidateQueries({ queryKey: ['my-orders'] })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'orders'] })
     },

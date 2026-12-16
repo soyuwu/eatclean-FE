@@ -221,9 +221,11 @@ export async function cancelAdminOrder(payload: CancelOrderPayload): Promise<Adm
     return updatedOrder
   }
 
+  const { order_id: _orderId, ...cancelBody } = payload
+  void _orderId
   return apiRequest<AdminOrderRecord>(
     `/admin/orders/${encodeURIComponent(payload.order_id)}/cancel`,
-    { method: 'POST', body: payload },
+    { method: 'POST', body: cancelBody },
   )
 }
 
@@ -470,9 +472,12 @@ export async function resolveAdminSupportCase(
     return updatedCase
   }
 
+  const { support_case_id: _caseId, note: _note, ...resolveBody } = payload
+  void _caseId
+  void _note
   return apiRequest<AdminSupportCaseRecord>(
     `/admin/support-cases/${encodeURIComponent(payload.support_case_id)}/resolve`,
-    { method: 'POST', body: payload },
+    { method: 'POST', body: resolveBody },
   )
 }
 
@@ -566,7 +571,7 @@ export async function approveAdminRefund(refund_id: string): Promise<AdminRefund
 
   return apiRequest<AdminRefundRecord>(
     `/admin/refunds/${encodeURIComponent(refund_id)}/approve`,
-    { method: 'POST' },
+    { method: 'POST', body: {} },
   )
 }
 
@@ -609,7 +614,7 @@ export async function retryFailedAdminRefund(refund_id: string): Promise<AdminRe
 
   return apiRequest<AdminRefundRecord>(
     `/admin/refunds/${encodeURIComponent(refund_id)}/retry`,
-    { method: 'POST' },
+    { method: 'POST', body: {} },
   )
 }
 
@@ -701,6 +706,6 @@ export async function reconcileAdminRefund(refund_id: string): Promise<AdminRefu
 
   return apiRequest<AdminRefundRecord>(
     `/admin/refunds/${encodeURIComponent(refund_id)}/reconcile`,
-    { method: 'POST' },
+    { method: 'POST', body: {} },
   )
 }

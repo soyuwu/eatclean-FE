@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   clearDraftSelectionOnLogout,
-  emitCartChanged,
   mergeGuestCartToUser,
 } from '../cart-checkout/cartStore'
 import {
@@ -66,11 +65,7 @@ export function useLogin() {
   return useMutation({
     mutationFn: (payload: LoginRequest) => login(payload),
     onSuccess: (session) => {
-      if (session.role.code === 'CUSTOMER') {
-        mergeGuestCartToUser(session.user.id)
-      } else {
-        emitCartChanged()
-      }
+      mergeGuestCartToUser(session.user.id)
       queryClient.setQueryData(authAccountKeys.session, session)
       queryClient.removeQueries({ queryKey: ['checkout'] })
       void queryClient.invalidateQueries({ queryKey: authAccountKeys.overview })

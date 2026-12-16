@@ -1,7 +1,7 @@
 import { App as AntdApp, Button, Form, Input } from 'antd'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { canRoleAccessRoute, getDefaultAdminRoute } from '../../../shared/admin/AdminContext'
-import { isMockEnabled } from '../../../shared/api/client'
+import { ApiError, isMockEnabled } from '../../../shared/api/client'
 import { StatusChip } from '../../../shared/ui'
 import { useDemoAccountPresets, useLogin } from '../hooks'
 import type { DemoAccountPreset, LoginRequest, RoleCode } from '../types'
@@ -45,7 +45,12 @@ export function LoginView() {
         session.role.code === 'CUSTOMER' ? '/account' : getDefaultAdminRoute(session.role.code)
       navigate(resolvePostLoginRoute(session.role.code, fromPath, fallback), { replace: true })
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Đăng nhập không thành công.'
+      const errorMessage =
+        err instanceof ApiError && err.status === 401
+          ? 'Email hoặc mật khẩu không đúng, hoặc tài khoản đang bị khóa.'
+          : err instanceof Error
+            ? err.message
+            : 'Đăng nhập không thành công.'
       message.error(errorMessage)
     }
   }
@@ -62,7 +67,12 @@ export function LoginView() {
         replace: true,
       })
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Đăng nhập không thành công.'
+      const errorMessage =
+        err instanceof ApiError && err.status === 401
+          ? 'Email hoặc mật khẩu không đúng, hoặc tài khoản đang bị khóa.'
+          : err instanceof Error
+            ? err.message
+            : 'Đăng nhập không thành công.'
       message.error(errorMessage)
     }
   }

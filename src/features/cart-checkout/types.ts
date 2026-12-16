@@ -118,6 +118,16 @@ export interface CreateOrderRequest {
   }[]
 }
 
+export interface PaymentInstruction {
+  bank_code: string
+  bank_name: string
+  account_number: string
+  account_name: string | null
+  transfer_content: string
+  amount: number
+  qr_url: string
+}
+
 export interface CheckoutOrderRecord {
   order: Order
   package_code: string
@@ -125,4 +135,6 @@ export interface CheckoutOrderRecord {
   order_items: (OrderItem & { dish_name?: string; add_on_name?: string })[]
   order_deliveries: OrderDelivery[]
   payment: Payment
+  payment_simulation_enabled?: boolean
+  payment_instruction?: PaymentInstruction | null
 }

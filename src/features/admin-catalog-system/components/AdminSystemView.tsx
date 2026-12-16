@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   App as AntdApp,
   Button,
@@ -48,6 +48,7 @@ interface UserFormValues {
   phone?: string
   role_code: RoleCode
   status: UserStatus
+  password?: string
 }
 
 export function AdminSystemView({ searchKeyword = '' }: AdminSystemViewProps) {
@@ -79,22 +80,30 @@ export function AdminSystemView({ searchKeyword = '' }: AdminSystemViewProps) {
     })
   }, [data?.users, roleFilter, searchKeyword])
 
+  useEffect(() => {
+    if (!modalOpen) return
+    if (editingUser) {
+      form.setFieldsValue({
+        full_name: editingUser.full_name,
+        email: editingUser.email,
+        phone: editingUser.phone ?? '',
+        role_code: editingUser.role_code,
+        status: editingUser.status,
+        password: '',
+      })
+    } else {
+      form.resetFields()
+      form.setFieldsValue({ role_code: 'CSKH', status: 'ACTIVE', password: '' })
+    }
+  }, [modalOpen, editingUser, form])
+
   const openCreateModal = () => {
     setEditingUser(null)
-    form.resetFields()
-    form.setFieldsValue({ role_code: 'CSKH', status: 'ACTIVE' })
     setModalOpen(true)
   }
 
   const openEditModal = (user: AdminUserItem) => {
     setEditingUser(user)
-    form.setFieldsValue({
-      full_name: user.full_name,
-      email: user.email,
-      phone: user.phone ?? '',
-      role_code: user.role_code,
-      status: user.status,
-    })
     setModalOpen(true)
   }
 
@@ -107,6 +116,7 @@ export function AdminSystemView({ searchKeyword = '' }: AdminSystemViewProps) {
         phone: values.phone?.trim() || null,
         role_code: values.role_code,
         status: values.status,
+        password: values.password ? values.password : undefined,
       })
       message.success(
         editingUser ? 'Đã cập nhật thông tin tài khoản.' : 'Đã thêm tài khoản mới.',
@@ -379,7 +389,7 @@ export function AdminSystemView({ searchKeyword = '' }: AdminSystemViewProps) {
             open={modalOpen}
             onCancel={() => setModalOpen(false)}
             footer={null}
-            destroyOnClose
+            destroyOnHidden
           >
             <Form<UserFormValues>
               form={form}
@@ -409,6 +419,41 @@ export function AdminSystemView({ searchKeyword = '' }: AdminSystemViewProps) {
 
               <Form.Item name="phone" label="Số điện thoại">
                 <Input className="tabular-nums" placeholder="0901234567" />
+              </Form.Item>
+
+              <Form.Item
+                name="password"
+                label={editingUser ? 'Mật khẩu mới (để trống nếu không đổi)' : 'Mật khẩu đăng nhập'}
+                rules={
+                  editingUser
+                    ? [
+                        {
+                          validator: (_, value?: string) => {
+                            if (!value) return Promise.resolve()
+                            if (value.length < 8 || value.length > 256) {
+                              return Promise.reject(
+                                new Error('Mật khẩu phải có từ 8 đến 256 ký tự'),
+                              )
+                            }
+                            return Promise.resolve()
+                          },
+                        },
+                      ]
+                    : [
+                        { required: true, message: 'Vui lòng nhập mật khẩu cho tài khoản mới' },
+                        { min: 8, message: 'Mật khẩu phải có ít nhất 8 ký tự' },
+                        { max: 256, message: 'Mật khẩu tối đa 256 ký tự' },
+                      ]
+                }
+              >
+                <Input.Password
+                  autoComplete="new-password"
+                  placeholder={
+                    editingUser
+                      ? 'Nhập mật khẩu mới (8–256 ký tự) nếu muốn đổi'
+                      : 'Nhập mật khẩu tối thiểu 8 ký tự'
+                  }
+                />
               </Form.Item>
 
               <div className="ec-grid-2">

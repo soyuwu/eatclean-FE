@@ -236,9 +236,9 @@ export async function closeShortPurchaseOrder(po_id: string): Promise<PurchaseOr
     saveMockData(data)
     return updated
   }
-  return apiRequest<PurchaseOrderDetail>(`/admin/purchase-orders/${po_id}/close-short`, {
-    method: 'POST',
-  })
+  throw new Error(
+    'Backend hiện chưa hỗ trợ đóng trực tiếp PO nhận thiếu — vui lòng chọn phương án xử lý thiếu hàng (SHORTAGE_P6 / EMERGENCY_PO).',
+  )
 }
 
 export async function resolvePoShortage(
@@ -460,10 +460,14 @@ export async function createSupplier(payload: CreateSupplierPayload): Promise<Su
     return created
   }
 
-  return apiRequest<Supplier>(payload.id ? `/admin/suppliers/${payload.id}` : '/admin/suppliers', {
-    method: payload.id ? 'PUT' : 'POST',
-    body: payload,
-  })
+  const { id: supplierId, ...supplierBody } = payload
+  return apiRequest<Supplier>(
+    supplierId ? `/admin/suppliers/${encodeURIComponent(supplierId)}` : '/admin/suppliers',
+    {
+      method: supplierId ? 'PUT' : 'POST',
+      body: supplierBody,
+    },
+  )
 }
 
 export async function toggleSupplierActive(

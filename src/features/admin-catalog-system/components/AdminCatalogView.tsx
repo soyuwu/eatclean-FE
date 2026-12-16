@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   App as AntdApp,
   Button,
@@ -109,23 +109,60 @@ export function AdminCatalogView({ searchKeyword = '' }: AdminCatalogViewProps) 
     [data?.dishes],
   )
 
-  // Package Handlers
-  const openPkgModal = (pkg: AdminPackageItem | null) => {
-    setEditingPkg(pkg)
-    if (pkg) {
+  // Sync modal forms after Modal mounts its Form (prevents AntD useForm not-connected warning)
+  useEffect(() => {
+    if (!pkgModalOpen) return
+    if (editingPkg) {
       pkgForm.setFieldsValue({
-        code: pkg.code,
-        name: pkg.name,
-        price: pkg.price,
-        kcal_min: pkg.kcal_min,
-        kcal_max: pkg.kcal_max,
-        portion_factor: pkg.portion_factor,
-        status: pkg.status,
+        code: editingPkg.code,
+        name: editingPkg.name,
+        price: editingPkg.price,
+        kcal_min: editingPkg.kcal_min,
+        kcal_max: editingPkg.kcal_max,
+        portion_factor: editingPkg.portion_factor,
+        status: editingPkg.status,
       })
     } else {
       pkgForm.resetFields()
       pkgForm.setFieldsValue({ portion_factor: 1.0, status: 'ACTIVE' })
     }
+  }, [pkgModalOpen, editingPkg, pkgForm])
+
+  useEffect(() => {
+    if (!addOnModalOpen) return
+    if (editingAddOn) {
+      addOnForm.setFieldsValue({
+        name: editingAddOn.name,
+        price: editingAddOn.price,
+        is_active: editingAddOn.is_active,
+      })
+    } else {
+      addOnForm.resetFields()
+      addOnForm.setFieldsValue({ is_active: true })
+    }
+  }, [addOnModalOpen, editingAddOn, addOnForm])
+
+  useEffect(() => {
+    if (!dishModalOpen) return
+    if (editingDish) {
+      dishForm.setFieldsValue({
+        name: editingDish.name,
+        kcal: editingDish.kcal,
+        protein_g: editingDish.protein_g,
+        carb_g: editingDish.carb_g,
+        fat_g: editingDish.fat_g,
+        shelf_life_days: editingDish.shelf_life_days,
+        is_active: editingDish.is_active,
+      })
+    } else {
+      dishForm.resetFields()
+      dishForm.setFieldsValue({ shelf_life_days: 3, is_active: true })
+    }
+  }, [dishModalOpen, editingDish, dishForm])
+
+  // Package Handlers
+  const openPkgModal = (pkg: AdminPackageItem | null) => {
+    setEditingPkg(pkg)
     setPkgModalOpen(true)
   }
 
@@ -159,12 +196,6 @@ export function AdminCatalogView({ searchKeyword = '' }: AdminCatalogViewProps) 
   // Add-on Handlers
   const openAddOnModal = (item: AdminAddOnItem | null) => {
     setEditingAddOn(item)
-    if (item) {
-      addOnForm.setFieldsValue({ name: item.name, price: item.price, is_active: item.is_active })
-    } else {
-      addOnForm.resetFields()
-      addOnForm.setFieldsValue({ is_active: true })
-    }
     setAddOnModalOpen(true)
   }
 
@@ -186,20 +217,6 @@ export function AdminCatalogView({ searchKeyword = '' }: AdminCatalogViewProps) 
   // Dish Handlers
   const openDishModal = (dish: AdminDishItem | null) => {
     setEditingDish(dish)
-    if (dish) {
-      dishForm.setFieldsValue({
-        name: dish.name,
-        kcal: dish.kcal,
-        protein_g: dish.protein_g,
-        carb_g: dish.carb_g,
-        fat_g: dish.fat_g,
-        shelf_life_days: dish.shelf_life_days,
-        is_active: dish.is_active,
-      })
-    } else {
-      dishForm.resetFields()
-      dishForm.setFieldsValue({ shelf_life_days: 3, is_active: true })
-    }
     setDishModalOpen(true)
   }
 
@@ -734,7 +751,9 @@ export function AdminCatalogView({ searchKeyword = '' }: AdminCatalogViewProps) 
                                   fontWeight: 600,
                                 }}
                               >
-                                Chặn công bố — có món chưa đủ điều kiện: {violatingDishes.join(', ')}.
+                                {isPublished
+                                  ? `Cảnh báo dữ liệu: thực đơn đã công bố nhưng còn món thiếu công thức/dinh dưỡng — ${violatingDishes.join(', ')}.`
+                                  : `Chặn công bố — có món chưa đủ điều kiện: ${violatingDishes.join(', ')}.`}
                               </div>
                             )}
                           </section>
@@ -753,7 +772,7 @@ export function AdminCatalogView({ searchKeyword = '' }: AdminCatalogViewProps) 
             open={pkgModalOpen}
             onCancel={() => setPkgModalOpen(false)}
             footer={null}
-            destroyOnClose
+            destroyOnHidden
           >
             <Form
               form={pkgForm}
@@ -763,10 +782,10 @@ export function AdminCatalogView({ searchKeyword = '' }: AdminCatalogViewProps) 
               style={{ marginTop: 12 }}
             >
               <div className="ec-grid-2">
-                <Form.Item name="code" label="Mã gói" rules={[{ required: true, message: 'Nhập mã gói' }]}>
+                <Form.Item name="code" label="Mã gói" rules={[{ required: true, message: 'Vui lòng nhập mã gói' }]}>
                   <Input placeholder="VD: FIT 3" />
                 </Form.Item>
-                <Form.Item name="status" label="Trạng thái" rules={[{ required: true }]}>
+                <Form.Item name="status" label="Trạng thái" rules={[{ required: true, message: 'Vui lòng chọn trạng thái' }]}>
                   <Select
                     options={[
                       { value: 'ACTIVE', label: 'Đang bán' },
@@ -775,14 +794,14 @@ export function AdminCatalogView({ searchKeyword = '' }: AdminCatalogViewProps) 
                   />
                 </Form.Item>
               </div>
-              <Form.Item name="name" label="Tên gói" rules={[{ required: true, message: 'Nhập tên gói' }]}>
+              <Form.Item name="name" label="Tên gói" rules={[{ required: true, message: 'Vui lòng nhập tên gói' }]}>
                 <Input placeholder="Gói FIT 3 · Trưa & Tối" />
               </Form.Item>
               <div className="ec-grid-2">
-                <Form.Item name="price" label="Giá / 5 ngày (VND)" rules={[{ required: true }]}>
+                <Form.Item name="price" label="Giá / 5 ngày (VND)" rules={[{ required: true, message: 'Vui lòng nhập giá gói' }]}>
                   <InputNumber min={0} step={25000} style={{ width: '100%' }} className="tabular-nums" />
                 </Form.Item>
-                <Form.Item name="portion_factor" label="Hệ số khẩu phần" rules={[{ required: true }]}>
+                <Form.Item name="portion_factor" label="Hệ số khẩu phần" rules={[{ required: true, message: 'Vui lòng nhập hệ số khẩu phần' }]}>
                   <InputNumber min={0.5} max={2.5} step={0.25} style={{ width: '100%' }} className="tabular-nums" />
                 </Form.Item>
               </div>
@@ -809,7 +828,7 @@ export function AdminCatalogView({ searchKeyword = '' }: AdminCatalogViewProps) 
             open={addOnModalOpen}
             onCancel={() => setAddOnModalOpen(false)}
             footer={null}
-            destroyOnClose
+            destroyOnHidden
           >
             <Form
               form={addOnForm}
@@ -818,11 +837,11 @@ export function AdminCatalogView({ searchKeyword = '' }: AdminCatalogViewProps) 
               requiredMark={false}
               style={{ marginTop: 12 }}
             >
-              <Form.Item name="name" label="Tên sản phẩm" rules={[{ required: true, message: 'Nhập tên sản phẩm' }]}>
+              <Form.Item name="name" label="Tên sản phẩm" rules={[{ required: true, message: 'Vui lòng nhập tên sản phẩm' }]}>
                 <Input placeholder="Nước ép cần tây táo xanh 300ml" />
               </Form.Item>
               <div className="ec-grid-2">
-                <Form.Item name="price" label="Đơn giá (VND)" rules={[{ required: true }]}>
+                <Form.Item name="price" label="Đơn giá (VND)" rules={[{ required: true, message: 'Vui lòng nhập đơn giá' }]}>
                   <InputNumber min={0} step={5000} style={{ width: '100%' }} className="tabular-nums" />
                 </Form.Item>
                 <Form.Item name="is_active" label="Đang bán" valuePropName="checked">
@@ -844,7 +863,7 @@ export function AdminCatalogView({ searchKeyword = '' }: AdminCatalogViewProps) 
             open={dishModalOpen}
             onCancel={() => setDishModalOpen(false)}
             footer={null}
-            destroyOnClose
+            destroyOnHidden
           >
             <Form
               form={dishForm}
@@ -853,25 +872,25 @@ export function AdminCatalogView({ searchKeyword = '' }: AdminCatalogViewProps) 
               requiredMark={false}
               style={{ marginTop: 12 }}
             >
-              <Form.Item name="name" label="Tên món ăn" rules={[{ required: true, message: 'Nhập tên món' }]}>
+              <Form.Item name="name" label="Tên món ăn" rules={[{ required: true, message: 'Vui lòng nhập tên món ăn' }]}>
                 <Input placeholder="Cá hồi áp chảo sốt chanh dây" />
               </Form.Item>
               <div className="ec-grid-2">
-                <Form.Item name="kcal" label="Kcal" rules={[{ required: true }]}>
+                <Form.Item name="kcal" label="Kcal" rules={[{ required: true, message: 'Vui lòng nhập chỉ số Kcal' }]}>
                   <InputNumber min={50} max={2000} style={{ width: '100%' }} className="tabular-nums" />
                 </Form.Item>
-                <Form.Item name="shelf_life_days" label="Hạn bảo quản (ngày)" rules={[{ required: true }]}>
+                <Form.Item name="shelf_life_days" label="Hạn bảo quản (ngày)" rules={[{ required: true, message: 'Vui lòng nhập hạn bảo quản' }]}>
                   <InputNumber min={1} max={7} style={{ width: '100%' }} className="tabular-nums" />
                 </Form.Item>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-                <Form.Item name="protein_g" label="Đạm (g)" rules={[{ required: true }]}>
+                <Form.Item name="protein_g" label="Đạm (g)" rules={[{ required: true, message: 'Nhập đạm (g)' }]}>
                   <InputNumber min={0} style={{ width: '100%' }} className="tabular-nums" />
                 </Form.Item>
-                <Form.Item name="carb_g" label="Tinh bột (g)" rules={[{ required: true }]}>
+                <Form.Item name="carb_g" label="Tinh bột (g)" rules={[{ required: true, message: 'Nhập tinh bột (g)' }]}>
                   <InputNumber min={0} style={{ width: '100%' }} className="tabular-nums" />
                 </Form.Item>
-                <Form.Item name="fat_g" label="Chất béo (g)" rules={[{ required: true }]}>
+                <Form.Item name="fat_g" label="Chất béo (g)" rules={[{ required: true, message: 'Nhập chất béo (g)' }]}>
                   <InputNumber min={0} style={{ width: '100%' }} className="tabular-nums" />
                 </Form.Item>
               </div>

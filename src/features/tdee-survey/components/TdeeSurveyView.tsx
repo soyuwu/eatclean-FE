@@ -144,7 +144,12 @@ export function TdeeSurveyView() {
   const [initialized, setInitialized] = useState(false)
   const [result, setResult] = useState<TdeeCalculationResult | null>(null)
 
-  const [form, setForm] = useState<TdeeSurveyInput>({
+  type LocalTdeeForm = Omit<TdeeSurveyInput, 'height_cm' | 'weight_kg'> & {
+    height_cm: number | null
+    weight_kg: number | null
+  }
+
+  const [form, setForm] = useState<LocalTdeeForm>({
     gender: 'FEMALE',
     birth_date: '1996-05-14',
     height_cm: 162,
@@ -178,10 +183,12 @@ export function TdeeSurveyView() {
   }, [data, initialized])
 
   const liveStats = useMemo(() => {
+    const safeHeight = form.height_cm ?? 160
+    const safeWeight = form.weight_kg ?? 55
     const age = calculateAgeFromBirthDate(form.birth_date)
-    const bmi = calculateBmi(form.height_cm, form.weight_kg)
+    const bmi = calculateBmi(safeHeight, safeWeight)
     const bmiInfo = classifyBmi(bmi)
-    const bmr = calculateBmrMifflinStJeor(form.gender, form.height_cm, form.weight_kg, age)
+    const bmr = calculateBmrMifflinStJeor(form.gender, safeHeight, safeWeight, age)
     const multiplierMap: Record<ActivityLevel, number> = {
       SEDENTARY: 1.2,
       LIGHT: 1.375,
@@ -197,8 +204,14 @@ export function TdeeSurveyView() {
     if (!form.birth_date) {
       return 'Vui lòng chọn ngày sinh để tính chính xác BMR.'
     }
+    if (form.height_cm === null || !Number.isFinite(form.height_cm)) {
+      return 'Vui lòng nhập chiều cao (cm).'
+    }
     if (form.height_cm < 120 || form.height_cm > 220) {
       return 'Chiều cao hợp lệ nằm trong khoảng 120 – 220 cm.'
+    }
+    if (form.weight_kg === null || !Number.isFinite(form.weight_kg)) {
+      return 'Vui lòng nhập cân nặng hiện tại (kg).'
     }
     if (form.weight_kg < 30 || form.weight_kg > 180) {
       return 'Cân nặng hợp lệ nằm trong khoảng 30 – 180 kg.'
@@ -207,13 +220,18 @@ export function TdeeSurveyView() {
   }, [form.birth_date, form.height_cm, form.weight_kg])
 
   const handleCalculate = () => {
-    if (step1ValidationError) {
-      void message.warning(step1ValidationError)
+    if (step1ValidationError || form.height_cm === null || form.weight_kg === null) {
+      void message.warning(step1ValidationError ?? 'Vui lòng điền đủ thông tin cơ thể ở Bước 1.')
       setStep(1)
       return
     }
     submitMutation.mutate(
-      { ...form, allergen_ids: [] },
+      {
+        ...form,
+        height_cm: form.height_cm,
+        weight_kg: form.weight_kg,
+        allergen_ids: [],
+      },
       {
         onSuccess: (computed) => {
           setResult(computed)
@@ -255,7 +273,7 @@ export function TdeeSurveyView() {
           Tính TDEE &amp; Gợi ý gói ăn 5 ngày
         </h1>
         <p className="ec-tdee-subtitle">
-          Nhập chiều cao, cân nặng, mức vận động và thực phẩm dị ứng để tính mức calo phù hợp.
+          Nhập chiều cao, cân nặng, mức vận động và mục tiêu thể hình để tính mức calo phù hợp.
         </p>
       </div>
 
@@ -272,7 +290,9 @@ export function TdeeSurveyView() {
             {STEP_ITEMS.map((item) => {
               const isActive = step === item.step
               const isDone = step > item.step
-              const isLocked = item.step === 4 && !result
+              const isLocked =
+                (item.step === 4 && !result) ||
+                (item.step > 1 && Boolean(step1ValidationError))
               return (
                 <button
                   key={item.step}
@@ -282,6 +302,10 @@ export function TdeeSurveyView() {
                   disabled={isLocked}
                   className={`ec-tdee-step-btn${isActive ? ' is-active' : ''}${isDone ? ' is-done' : ''}`}
                   onClick={() => {
+                    if (item.step > 1 && step1ValidationError) {
+                      void message.warning(step1ValidationError)
+                      return
+                    }
                     if (!isLocked) {
                       setStep(item.step)
                     }
@@ -366,7 +390,10 @@ export function TdeeSurveyView() {
                           step={1}
                           value={form.height_cm}
                           onChange={(val) =>
-                            setForm((prev) => ({ ...prev, height_cm: Number(val ?? 160) }))
+                            setForm((prev) => ({
+                              ...prev,
+                              height_cm: typeof val === 'number' && Number.isFinite(val) ? val : null,
+                            }))
                           }
                           suffix="cm"
                           className="tabular-nums"
@@ -376,7 +403,7 @@ export function TdeeSurveyView() {
                       <Slider
                         min={135}
                         max={205}
-                        value={form.height_cm}
+                        value={form.height_cm ?? 160}
                         onChange={(val) => setForm((prev) => ({ ...prev, height_cm: val }))}
                         tooltip={{ formatter: (val) => `${val} cm` }}
                       />
@@ -391,7 +418,10 @@ export function TdeeSurveyView() {
                           step={0.5}
                           value={form.weight_kg}
                           onChange={(val) =>
-                            setForm((prev) => ({ ...prev, weight_kg: Number(val ?? 55) }))
+                            setForm((prev) => ({
+                              ...prev,
+                              weight_kg: typeof val === 'number' && Number.isFinite(val) ? val : null,
+                            }))
                           }
                           suffix="kg"
                           className="tabular-nums"
@@ -402,7 +432,7 @@ export function TdeeSurveyView() {
                         min={35}
                         max={130}
                         step={0.5}
-                        value={form.weight_kg}
+                        value={form.weight_kg ?? 55}
                         onChange={(val) => setForm((prev) => ({ ...prev, weight_kg: val }))}
                         tooltip={{ formatter: (val) => `${val} kg` }}
                       />
