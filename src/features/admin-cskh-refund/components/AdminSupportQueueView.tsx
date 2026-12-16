@@ -173,6 +173,10 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
     [filteredConsultations, selectedTicketId],
   )
 
+  useEffect(() => {
+    setReplyText(activeTicket?.reply ?? '')
+  }, [activeTicket?.id])
+
   const handleSaveCaseBank = async () => {
     if (!activeCase) return
     if (!caseBankBin || !caseAccountNo.trim() || !caseAccountName.trim()) {

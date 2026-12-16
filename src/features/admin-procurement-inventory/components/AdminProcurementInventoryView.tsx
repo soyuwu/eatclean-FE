@@ -33,6 +33,7 @@ import {
   useResolvePoShortage,
   useSendPo,
   useToggleSupplierActive,
+  useUpdatePoPrices,
 } from '../hooks'
 import type {
   CreateManualPoPayload,
@@ -86,6 +87,7 @@ export function AdminProcurementInventoryView({
   const query = useProcurementInventory()
   const productionQuery = useProductionPacking(deliveryDate)
   const approvePoMutation = useApprovePo()
+  const updatePoPricesMutation = useUpdatePoPrices()
   const sendPoMutation = useSendPo()
   const receivePoMutation = useReceivePo()
   const resolveShortageMutation = useResolvePoShortage()
@@ -121,6 +123,7 @@ export function AdminProcurementInventoryView({
   const [receiveQtyMap, setReceiveQtyMap] = useState<Record<string, number>>({})
   const [lotCodeMap, setLotCodeMap] = useState<Record<string, string>>({})
   const [expiryMap, setExpiryMap] = useState<Record<string, string>>({})
+  const [priceMap, setPriceMap] = useState<Record<string, number | null>>({})
 
   const [createPoModalOpen, setCreatePoModalOpen] = useState(false)
   const [manualPoForm] = Form.useForm<CreateManualPoPayload>()
@@ -217,20 +220,31 @@ export function AdminProcurementInventoryView({
     [filteredPos, selectedPoId],
   )
 
+  const activePoItemsSignature = useMemo(
+    () =>
+      activePo
+        ? activePo.items.map((i) => `${i.id}:${i.received_qty_total}:${i.unit_price ?? ''}`).join('|')
+        : '',
+    [activePo],
+  )
+
   useEffect(() => {
     if (!activePo) return
     const nextQty: Record<string, number> = {}
     const nextLot: Record<string, string> = {}
     const nextExp: Record<string, string> = {}
+    const nextPrices: Record<string, number | null> = {}
     for (const item of activePo.items) {
       nextQty[item.id] = Math.max(0, Number((item.ordered_qty - item.received_qty_total).toFixed(3)))
       nextLot[item.id] = item.default_lot_code
       nextExp[item.id] = item.default_expiry_date
+      nextPrices[item.id] = item.unit_price ?? null
     }
     setReceiveQtyMap(nextQty)
     setLotCodeMap(nextLot)
     setExpiryMap(nextExp)
-  }, [activePo?.id, activePo?.status])
+    setPriceMap(nextPrices)
+  }, [activePo?.id, activePo?.status, activePoItemsSignature])
 
   const poShortages = useMemo(() => {
     if (!activePo) return []
@@ -242,6 +256,34 @@ export function AdminProcurementInventoryView({
         approx_portions: Math.max(1, Math.round((i.ordered_qty - i.received_qty_total) * 4)),
       }))
   }, [activePo])
+
+  const handleSavePoPrices = async (po: PurchaseOrderDetail) => {
+    const itemsToUpdate: Array<{ purchase_order_item_id: string; unit_price: number }> = []
+    for (const item of po.items) {
+      const val = priceMap[item.id]
+      if (val != null && Number.isFinite(val)) {
+        const rounded = Math.round(val)
+        if (rounded < 1 || rounded > 999999999999) {
+          message.error(`Đơn giá của "${item.ingredient_name}" phải là số nguyên dương hợp lệ.`)
+          return
+        }
+        itemsToUpdate.push({ purchase_order_item_id: item.id, unit_price: rounded })
+      }
+    }
+    if (itemsToUpdate.length === 0) {
+      message.warning('Vui lòng nhập đơn giá (> 0 VND) cho ít nhất một dòng nguyên liệu.')
+      return
+    }
+    try {
+      await updatePoPricesMutation.mutateAsync({
+        purchase_order_id: po.id,
+        items: itemsToUpdate,
+      })
+      message.success(`Đã lưu đơn giá cho đơn mua hàng ${po.po_code}.`)
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'Không thể cập nhật đơn giá PO')
+    }
+  }
 
   const handleApprovePo = async (po: PurchaseOrderDetail) => {
     try {
@@ -855,32 +897,51 @@ export function AdminProcurementInventoryView({
                             <StatusChip label={PO_TYPE_LABEL[activePo.po_type]} tone="neutral" />
                           </div>
                           <div className="ec-meta-text" style={{ marginTop: 4 }}>
-                            NCC: <strong>{activePo.supplier_name}</strong> ({activePo.supplier_email})
+                            NCC: <strong>{activePo.supplier_name}</strong>
+                            {activePo.supplier_email ? ` (${activePo.supplier_email})` : ''}
                           </div>
                         </div>
 
                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                          {activePo.status === 'DRAFT' && (
-                            <Tooltip
-                              title={
-                                !isAdmin ? 'Chỉ Quản trị viên mới được phép duyệt PO' : undefined
-                              }
+                          {activePo.status === 'DRAFT' && isAdmin && (
+                            <Button
+                              type="primary"
+                              loading={updatePoPricesMutation.isPending}
+                              onClick={() => void handleSavePoPrices(activePo)}
                             >
-                              <span>
-                                <Button
-                                  type="default"
-                                  disabled={!isAdmin}
-                                  loading={
-                                    approvePoMutation.isPending &&
-                                    approvePoMutation.variables === activePo.id
-                                  }
-                                  onClick={() => void handleApprovePo(activePo)}
-                                >
-                                  Duyệt PO (Admin)
-                                </Button>
-                              </span>
-                            </Tooltip>
+                              Lưu đơn giá (Admin)
+                            </Button>
                           )}
+                          {activePo.status === 'DRAFT' && (() => {
+                            const hasMissingPrices =
+                              activePo.pricing_status === 'MISSING_PRICE' ||
+                              activePo.items.some((i) => !i.unit_price || i.unit_price <= 0)
+                            return (
+                              <Tooltip
+                                title={
+                                  !isAdmin
+                                    ? 'Chỉ Quản trị viên mới được phép duyệt PO'
+                                    : hasMissingPrices
+                                      ? 'Vui lòng nhập và lưu đủ đơn giá (> 0 VND) cho tất cả dòng hàng trước khi duyệt PO'
+                                      : undefined
+                                }
+                              >
+                                <span>
+                                  <Button
+                                    type="default"
+                                    disabled={!isAdmin || hasMissingPrices}
+                                    loading={
+                                      approvePoMutation.isPending &&
+                                      approvePoMutation.variables === activePo.id
+                                    }
+                                    onClick={() => void handleApprovePo(activePo)}
+                                  >
+                                    Duyệt PO (Admin)
+                                  </Button>
+                                </span>
+                              </Tooltip>
+                            )
+                          })()}
 
                           {activePo.status === 'APPROVED' && (
                             <Tooltip
@@ -950,9 +1011,9 @@ export function AdminProcurementInventoryView({
                                   <div className="ec-meta-text tabular-nums">
                                     Đặt: {item.ordered_qty} {item.unit} · Đã nhập:{' '}
                                     {item.received_qty_total} {item.unit}
-                                    {item.unit_price
+                                    {item.unit_price && item.unit_price > 0
                                       ? ` · ${formatVnd(item.unit_price)}/${item.unit}`
-                                      : ''}
+                                      : ' · Chưa có đơn giá'}
                                   </div>
                                 </div>
                                 {activePo.status === 'CANCELLED' ? (
@@ -966,6 +1027,40 @@ export function AdminProcurementInventoryView({
                                   <StatusChip label="Đã nhận đủ" tone="success" />
                                 )}
                               </div>
+
+                              {activePo.status === 'DRAFT' && (
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 10,
+                                    flexWrap: 'wrap',
+                                  }}
+                                >
+                                  <span className="ec-meta-text">
+                                    Đơn giá ({`VND/${item.unit}`}):
+                                  </span>
+                                  <InputNumber
+                                    size="small"
+                                    min={1}
+                                    max={999999999999}
+                                    precision={0}
+                                    disabled={!isAdmin}
+                                    value={priceMap[item.id] ?? undefined}
+                                    onChange={(v) =>
+                                      setPriceMap((p) => ({
+                                        ...p,
+                                        [item.id]: typeof v === 'number' ? v : null,
+                                      }))
+                                    }
+                                    placeholder="Nhập đơn giá..."
+                                    style={{ width: 170 }}
+                                  />
+                                  {(!item.unit_price || item.unit_price <= 0) && (
+                                    <StatusChip label="Chưa có giá" tone="orange" />
+                                  )}
+                                </div>
+                              )}
 
                               {(activePo.status === 'SENT' ||
                                 activePo.status === 'PARTIALLY_RECEIVED') &&
@@ -1566,7 +1661,12 @@ export function AdminProcurementInventoryView({
         onOk={() => void handleIssueFefo()}
         okText="Xác nhận xuất bếp"
         cancelText="Hủy"
-        okButtonProps={{ disabled: !issueBatchId }}
+        okButtonProps={{
+          disabled:
+            !issueBatchId ||
+            issueQty <= 0 ||
+            (issueLot != null && issueQty > issueLot.quantity_on_hand),
+        }}
         confirmLoading={issueFefoMutation.isPending}
       >
         {issueLot && (

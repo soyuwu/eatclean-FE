@@ -78,9 +78,14 @@ export function AdminProvider({
   session: AuthSession | null
   children: ReactNode
 }) {
+  const location = useLocation()
   const [deliveryDate, setDeliveryDate] = useState<string>(() => getDefaultAdminDeliveryDate())
   const [searchKeyword, setSearchKeyword] = useState<string>('')
   const roleCode = session?.role.code ?? null
+
+  useEffect(() => {
+    setSearchKeyword('')
+  }, [location.pathname])
 
   const value = useMemo<AdminContextValue>(
     () => ({

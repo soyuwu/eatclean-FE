@@ -349,7 +349,13 @@ export function AdminOrdersView({ searchKeyword = '' }: AdminOrdersViewProps) {
       <Modal
         title={`Xác nhận hủy cả đơn · ${selectedRecord?.order.order_code ?? ''}`}
         open={cancelModalOpen}
-        onCancel={() => setCancelModalOpen(false)}
+        onCancel={() => {
+          setCancelModalOpen(false)
+          setCancelReason('')
+          setCancelBankBin('')
+          setCancelAccountNo('')
+          setCancelAccountName('')
+        }}
         onOk={() => void handleConfirmCancel()}
         okText="Xác nhận hủy cả đơn"
         cancelText="Đóng"

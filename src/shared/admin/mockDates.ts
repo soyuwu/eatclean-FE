@@ -44,7 +44,7 @@ export interface AdminDeliveryDateOption {
 
 export function getAdminDeliveryDateOptions(now: Date = new Date()): AdminDeliveryDateOption[] {
   const dayXDate = addBusinessDays(now, 0)
-  return ([0, 1, 2, 3, 4] as const).map((offset) => {
+  return ([-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const).map((offset) => {
     const d = offset === 0 ? dayXDate : addBusinessDays(dayXDate, offset)
     const iso = toIsoDate(d)
     const dd = String(d.getDate()).padStart(2, '0')

@@ -434,7 +434,11 @@ export function AdminDashboardView({
                   emptyText: (
                     <Empty
                       image={Empty.PRESENTED_IMAGE_SIMPLE}
-                      description="Không tìm thấy món ăn phù hợp từ khóa"
+                      description={
+                        Boolean(searchKeyword.trim())
+                          ? 'Không tìm thấy món ăn phù hợp từ khóa'
+                          : 'Chưa có món ăn nào trong ngày giao này'
+                      }
                     >
                       {Boolean(searchKeyword.trim()) && (
                         <Button size="small" onClick={clearSearch}>

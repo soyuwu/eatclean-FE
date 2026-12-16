@@ -4,6 +4,7 @@
  * including cold-start seeding when target modules have not been opened yet.
  */
 import { buildSeedCatalogSystemData } from '../../features/admin-catalog-system/mock'
+import { isMockEnabled } from '../api/client'
 import type {
   AdminCatalogSystemData,
   AdminUserItem,
@@ -429,6 +430,7 @@ export function syncCutoffPoToProcurement(
 
 /** Check if a delivery date already has a LOCKED or CLOSED plan in Admin Planning */
 export function isDeliveryDatePlanLocked(deliveryDate: string): boolean {
+  if (!isMockEnabled()) return false
   const plans = safeRead<Record<string, { plan?: { status?: string } }>>(
     ADMIN_STORAGE_KEYS.planning,
   )
@@ -444,6 +446,7 @@ export function getUpcomingLockedDeliveryDates(
   now: Date = new Date(),
   lookaheadDays = 21,
 ): string[] {
+  if (!isMockEnabled()) return []
   const plans = safeRead<Record<string, { plan?: { status?: string } }>>(
     ADMIN_STORAGE_KEYS.planning,
   )

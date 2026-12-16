@@ -59,7 +59,8 @@ export interface DraftPurchaseOrderSummary {
   status: PurchaseOrderStatus
   expected_date: string
   item_count: number
-  estimated_total_vnd: number
+  estimated_total_vnd: number | null
+  pricing_status?: 'PRICED' | 'MISSING_PRICE'
 }
 
 export interface MissingRecipeDish {
@@ -69,6 +70,7 @@ export interface MissingRecipeDish {
 }
 
 export interface PlanningBomResponse {
+  bom_waste_pct?: number
   plan: DeliveryDayPlan
   batches: PlannedProductionBatch[]
   materials: DeliveryDayPlanMaterial[]

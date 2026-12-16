@@ -10,6 +10,7 @@ import {
   Skeleton,
   Table,
   Tabs,
+  Tooltip,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useAdminContext } from '../../../shared/admin/AdminContext'
@@ -53,7 +54,7 @@ interface UserFormValues {
 
 export function AdminSystemView({ searchKeyword = '' }: AdminSystemViewProps) {
   const { message } = AntdApp.useApp()
-  const { clearSearch } = useAdminContext()
+  const { clearSearch, session } = useAdminContext()
   const query = useCatalogSystemData()
   const upsertUserMutation = useUpsertAdminUser()
   const updateStatusMutation = useUpdateUserRoleOrStatus()
@@ -190,7 +191,8 @@ export function AdminSystemView({ searchKeyword = '' }: AdminSystemViewProps) {
       key: 'status',
       align: 'center',
       width: 145,
-      render: (s: AdminUserItem['status']) => <StatusChip status={s} />,
+      render: (s: AdminUserItem['status']) =>
+        s === 'LOCKED' ? <StatusChip label="Đã khóa" tone="danger" /> : <StatusChip status={s} />,
     },
     {
       title: 'Thao tác',
@@ -200,20 +202,26 @@ export function AdminSystemView({ searchKeyword = '' }: AdminSystemViewProps) {
       render: (_, r) => {
         const isRowUpdating =
           updateStatusMutation.isPending && updateStatusMutation.variables?.user_id === r.id
+        const isSelf = r.id === session?.user.id
         return (
           <div style={{ display: 'inline-flex', gap: 8, justifyContent: 'center' }}>
             <Button size="small" onClick={() => openEditModal(r)}>
               Sửa
             </Button>
-            <Button
-              size="small"
-              danger={r.status === 'ACTIVE'}
-              type="default"
-              loading={isRowUpdating}
-              onClick={() => void handleToggleLock(r)}
-            >
-              {r.status === 'ACTIVE' ? 'Khóa' : 'Mở khóa'}
-            </Button>
+            <Tooltip title={isSelf ? 'Không thể tự khóa tài khoản đang đăng nhập' : undefined}>
+              <span>
+                <Button
+                  size="small"
+                  danger={r.status === 'ACTIVE'}
+                  type="default"
+                  disabled={isSelf}
+                  loading={isRowUpdating}
+                  onClick={() => void handleToggleLock(r)}
+                >
+                  {r.status === 'ACTIVE' ? 'Khóa' : 'Mở khóa'}
+                </Button>
+              </span>
+            </Tooltip>
           </div>
         )
       },
@@ -254,8 +262,11 @@ export function AdminSystemView({ searchKeyword = '' }: AdminSystemViewProps) {
       render: (_, r) => {
         const isRowSaving =
           updateSettingMutation.isPending && updateSettingMutation.variables?.setting_id === r.id
+        const draftVal = settingDrafts[r.id]?.trim()
         const isDirty =
-          settingDrafts[r.id] !== undefined && settingDrafts[r.id].trim() !== r.setting_value
+          settingDrafts[r.id] !== undefined &&
+          Boolean(draftVal) &&
+          draftVal !== r.setting_value
         return (
           <Button
             size="small"

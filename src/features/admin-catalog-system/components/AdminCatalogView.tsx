@@ -809,7 +809,28 @@ export function AdminCatalogView({ searchKeyword = '' }: AdminCatalogViewProps) 
                 <Form.Item name="kcal_min" label="Kcal tối thiểu">
                   <InputNumber min={300} max={3500} style={{ width: '100%' }} className="tabular-nums" />
                 </Form.Item>
-                <Form.Item name="kcal_max" label="Kcal tối đa">
+                <Form.Item
+                  name="kcal_max"
+                  label="Kcal tối đa"
+                  dependencies={['kcal_min']}
+                  rules={[
+                    ({ getFieldValue }) => ({
+                      validator(_, value) {
+                        const minVal = getFieldValue('kcal_min')
+                        if (
+                          value == null ||
+                          minVal == null ||
+                          Number(value) >= Number(minVal)
+                        ) {
+                          return Promise.resolve()
+                        }
+                        return Promise.reject(
+                          new Error('Kcal tối đa phải lớn hơn hoặc bằng Kcal tối thiểu'),
+                        )
+                      },
+                    }),
+                  ]}
+                >
                   <InputNumber min={300} max={4000} style={{ width: '100%' }} className="tabular-nums" />
                 </Form.Item>
               </div>
@@ -1016,6 +1037,7 @@ export function AdminCatalogView({ searchKeyword = '' }: AdminCatalogViewProps) 
                     format="DD/MM/YYYY"
                     value={menuStartDate ? dayjs(menuStartDate) : null}
                     onChange={(d) => d && setMenuStartDate(d.format('YYYY-MM-DD'))}
+                    disabledDate={(d) => d.day() !== 1}
                     style={{ width: '100%' }}
                     allowClear={false}
                   />

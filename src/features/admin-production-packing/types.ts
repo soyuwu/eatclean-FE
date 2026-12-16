@@ -14,11 +14,19 @@ export interface BatchMaterialLot {
   id: string
   production_batch_id: string
   inventory_lot_id: string
+  ingredient_id?: string
   lot_code: string
   ingredient_name: string
   used_qty: number
   unit: string
   expiry_date?: string
+}
+
+export interface BatchMaterialRequirement {
+  id: string
+  production_batch_id: string
+  ingredient_id: string
+  required_qty: number
 }
 
 export interface BatchCustomerNote {
@@ -45,8 +53,10 @@ export interface ProductionBatchDetail {
   core_temp_c: number | null
   qc_note: string | null
   cooked_at: string | null
+  qc_checked_at?: string | null
   expiry_date: string | null
   material_lots: BatchMaterialLot[]
+  material_requirements?: BatchMaterialRequirement[]
   customer_notes?: BatchCustomerNote[]
 }
 

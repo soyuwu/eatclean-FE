@@ -255,47 +255,71 @@ export function AdminProductionPackingView({
     {
       title: 'Món ăn & Lô nguyên liệu (FEFO)',
       key: 'dish',
-      render: (_, r) => (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <div style={{ fontWeight: 700 }}>{r.dish_name}</div>
-          <div className="ec-meta-text tabular-nums">
-            Lô đã xuất:{' '}
-            {r.material_lots.length > 0
-              ? r.material_lots
-                  .map(
-                    (l) =>
-                      `${l.lot_code} (${l.used_qty}${l.unit}${l.expiry_date ? ` · HSD ${formatDateVn(l.expiry_date)}` : ''})`,
-                  )
-                  .join(', ')
-              : 'Chưa xuất lô nguyên liệu'}
-          </div>
-          {r.customer_notes && r.customer_notes.length > 0 && (
-            <div
-              style={{
-                marginTop: 2,
-                padding: '6px 10px',
-                borderRadius: 8,
-                backgroundColor: '#fffbf2',
-                border: '1px solid #f0cfa0',
-                color: '#9A5B00',
-                fontSize: 12,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 2,
-              }}
-            >
-              {r.customer_notes.map((n, idx) => (
-                <div key={`${n.order_code}-${n.meal_slot}-${idx}`}>
-                  <strong>
-                    Lưu ý khách ({n.order_code} · {n.ship_to_name} · {MEAL_SLOT_LABEL[n.meal_slot]}):
-                  </strong>{' '}
-                  “{n.note}”
-                </div>
-              ))}
+      render: (_, r) => {
+        const reqs = r.material_requirements ?? []
+        const issuedByIng = new Map<string, number>()
+        for (const lot of r.material_lots) {
+          if (lot.ingredient_id) {
+            issuedByIng.set(lot.ingredient_id, (issuedByIng.get(lot.ingredient_id) ?? 0) + lot.used_qty)
+          }
+        }
+        const satisfiedCount = reqs.filter(
+          (req) => (issuedByIng.get(req.ingredient_id) ?? 0) + 0.0001 >= req.required_qty,
+        ).length
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontWeight: 700 }}>{r.dish_name}</span>
+              {reqs.length > 0 && (
+                <StatusChip
+                  label={
+                    satisfiedCount >= reqs.length
+                      ? `Đủ nguyên liệu (${satisfiedCount}/${reqs.length})`
+                      : `Chưa xuất đủ NL (${satisfiedCount}/${reqs.length})`
+                  }
+                  tone={satisfiedCount >= reqs.length ? 'success' : 'orange'}
+                />
+              )}
             </div>
-          )}
-        </div>
-      ),
+            <div className="ec-meta-text tabular-nums">
+              Lô đã xuất:{' '}
+              {r.material_lots.length > 0
+                ? r.material_lots
+                    .map(
+                      (l) =>
+                        `${l.lot_code} (${l.used_qty}${l.unit}${l.expiry_date ? ` · HSD ${formatDateVn(l.expiry_date)}` : ''})`,
+                    )
+                    .join(', ')
+                : 'Chưa xuất lô nguyên liệu'}
+            </div>
+            {r.customer_notes && r.customer_notes.length > 0 && (
+              <div
+                style={{
+                  marginTop: 2,
+                  padding: '6px 10px',
+                  borderRadius: 8,
+                  backgroundColor: '#fffbf2',
+                  border: '1px solid #f0cfa0',
+                  color: '#9A5B00',
+                  fontSize: 12,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 2,
+                }}
+              >
+                {r.customer_notes.map((n, idx) => (
+                  <div key={`${n.order_code}-${n.meal_slot}-${idx}`}>
+                    <strong>
+                      Lưu ý khách ({n.order_code} · {n.ship_to_name} · {MEAL_SLOT_LABEL[n.meal_slot]}):
+                    </strong>{' '}
+                    “{n.note}”
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      },
     },
     {
       title: 'Biến thể / Suất',
@@ -543,7 +567,11 @@ export function AdminProductionPackingView({
                     emptyText: (
                       <Empty
                         image={Empty.PRESENTED_IMAGE_SIMPLE}
-                        description="Không tìm thấy mẻ sản xuất phù hợp từ khóa"
+                        description={
+                          Boolean(q)
+                            ? 'Không tìm thấy mẻ sản xuất phù hợp từ khóa'
+                            : 'Chưa có mẻ sản xuất nào cho ngày này'
+                        }
                       >
                         {Boolean(q) && (
                           <Button size="small" onClick={clearSearch}>
@@ -559,7 +587,7 @@ export function AdminProductionPackingView({
           },
           {
             key: 'packing',
-            label: `Đóng gói A6 & Kho lạnh (${packings.filter((p) => p.delivery_status === 'PACKED').length}/${packings.length} túi)`,
+            label: `Đóng gói A6 & Kho lạnh (${packings.filter((p) => ['PACKED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'FAILED'].includes(p.delivery_status)).length}/${packings.length} túi)`,
             children: (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div
@@ -724,7 +752,12 @@ export function AdminProductionPackingView({
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                                   <Checkbox
                                     checked={item.is_checked}
-                                    disabled={!isPacker || activePacking.delivery_status === 'PACKED'}
+                                    disabled={
+                                      !isPacker ||
+                                      ['PACKED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'FAILED', 'CANCELLED'].includes(
+                                        activePacking.delivery_status,
+                                      )
+                                    }
                                     onChange={() =>
                                       void handleToggleItem(
                                         activePacking.id,
@@ -757,8 +790,10 @@ export function AdminProductionPackingView({
                                   title={
                                     !isPacker
                                       ? 'Chỉ nhân viên Đóng gói mới được báo thiếu hộp'
-                                      : activePacking.delivery_status === 'PACKED'
-                                        ? 'Túi hàng đã đóng gói hoàn tất'
+                                      : ['PACKED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'FAILED', 'CANCELLED'].includes(
+                                            activePacking.delivery_status,
+                                          )
+                                        ? 'Túi hàng đã hoàn tất đóng gói hoặc đã bàn giao'
                                         : undefined
                                   }
                                 >
@@ -769,7 +804,10 @@ export function AdminProductionPackingView({
                                       type="default"
                                       loading={isTogglingThis}
                                       disabled={
-                                        !isPacker || activePacking.delivery_status === 'PACKED'
+                                        !isPacker ||
+                                        ['PACKED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'FAILED', 'CANCELLED'].includes(
+                                          activePacking.delivery_status,
+                                        )
                                       }
                                       onClick={() => handleConfirmToggleMissing(activePacking, item)}
                                     >
@@ -789,7 +827,12 @@ export function AdminProductionPackingView({
                           <Select
                             value={selectedSlotId}
                             onChange={setSelectedSlotId}
-                            disabled={!isPacker || activePacking.delivery_status === 'PACKED'}
+                            disabled={
+                              !isPacker ||
+                              ['PACKED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'FAILED', 'CANCELLED'].includes(
+                                activePacking.delivery_status,
+                              )
+                            }
                             options={slots.map((s) => ({
                               value: s.id,
                               label: `${s.code} (${s.used_bags}/${s.capacity_bags} túi)${s.used_bags >= s.capacity_bags ? ' · Đã đầy' : ''}`,
@@ -798,7 +841,9 @@ export function AdminProductionPackingView({
                           />
                         </div>
 
-                        {activePacking.delivery_status !== 'PACKED' && (
+                        {!['PACKED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'FAILED', 'CANCELLED'].includes(
+                          activePacking.delivery_status,
+                        ) && (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                             <Tooltip title={packingBlockReason ?? undefined}>
                               <span>

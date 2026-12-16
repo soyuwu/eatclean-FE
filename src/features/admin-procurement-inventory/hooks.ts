@@ -11,6 +11,7 @@ import {
   resolvePoShortage,
   sendPurchaseOrderToSupplier,
   toggleSupplierActive,
+  updatePurchaseOrderPrices,
 } from './api'
 import type {
   CreateManualPoPayload,
@@ -18,6 +19,7 @@ import type {
   DiscardLotPayload,
   IssueFefoPayload,
   ReceivePoPayload,
+  UpdatePoPricesPayload,
 } from './types'
 
 export const adminProcurementKeys = {
@@ -35,7 +37,23 @@ export function useApprovePo() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (po_id: string) => approvePurchaseOrder(po_id),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: adminProcurementKeys.all }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminProcurementKeys.all })
+      void qc.invalidateQueries({ queryKey: ['admin', 'planning'] })
+      void qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+    },
+  })
+}
+
+export function useUpdatePoPrices() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: UpdatePoPricesPayload) => updatePurchaseOrderPrices(payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminProcurementKeys.all })
+      void qc.invalidateQueries({ queryKey: ['admin', 'planning'] })
+      void qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+    },
   })
 }
 
@@ -43,7 +61,11 @@ export function useSendPo() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (po_id: string) => sendPurchaseOrderToSupplier(po_id),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: adminProcurementKeys.all }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminProcurementKeys.all })
+      void qc.invalidateQueries({ queryKey: ['admin', 'planning'] })
+      void qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+    },
   })
 }
 
@@ -53,6 +75,7 @@ export function useReceivePo() {
     mutationFn: (payload: ReceivePoPayload) => receivePurchaseOrderGoods(payload),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminProcurementKeys.all })
+      void qc.invalidateQueries({ queryKey: ['admin', 'planning'] })
       void qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
     },
   })
@@ -70,7 +93,10 @@ export function useResolvePoShortage() {
     }) => resolvePoShortage(po_id, strategy),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminProcurementKeys.all })
+      void qc.invalidateQueries({ queryKey: ['admin', 'planning'] })
       void qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+      void qc.invalidateQueries({ queryKey: ['admin', 'support-cases'] })
+      void qc.invalidateQueries({ queryKey: ['admin', 'refunds'] })
     },
   })
 }
@@ -81,6 +107,7 @@ export function useCloseShortPo() {
     mutationFn: (po_id: string) => closeShortPurchaseOrder(po_id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminProcurementKeys.all })
+      void qc.invalidateQueries({ queryKey: ['admin', 'planning'] })
       void qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
     },
   })
@@ -92,6 +119,7 @@ export function useIssueFefo() {
     mutationFn: (payload: IssueFefoPayload) => issueFefoToKitchen(payload),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminProcurementKeys.all })
+      void qc.invalidateQueries({ queryKey: ['admin', 'planning'] })
       void qc.invalidateQueries({ queryKey: ['admin', 'production-packing'] })
       void qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
     },
@@ -104,6 +132,7 @@ export function useDiscardLot() {
     mutationFn: (payload: DiscardLotPayload) => discardInventoryLot(payload),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminProcurementKeys.all })
+      void qc.invalidateQueries({ queryKey: ['admin', 'planning'] })
       void qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
     },
   })

@@ -26,10 +26,11 @@ export const adminCatalogKeys = {
   all: ['admin', 'catalog-system'] as const,
 }
 
-export function useCatalogSystemData() {
+export function useCatalogSystemData(enabled = true) {
   return useQuery({
     queryKey: adminCatalogKeys.all,
     queryFn: ({ signal }) => getCatalogSystemData(signal),
+    enabled,
   })
 }
 

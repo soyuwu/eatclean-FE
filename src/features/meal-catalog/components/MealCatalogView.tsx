@@ -10,7 +10,7 @@ import type { MealSlot, PackageCategoryFilter, PackageDetail } from '../types'
 import './meal-catalog.css'
 
 const CATEGORY_FILTERS: { key: PackageCategoryFilter; label: string }[] = [
-  { key: 'ALL', label: 'Tất cả (9)' },
+  { key: 'ALL', label: 'Tất cả' },
   { key: 'LOSE_WEIGHT', label: 'Giảm cân' },
   { key: 'MAINTAIN', label: 'Giữ dáng' },
   { key: 'GAIN_MUSCLE', label: 'Tăng cơ' },
@@ -127,7 +127,7 @@ export function MealCatalogView() {
                 className={`ec-filter-chip${categoryFilter === filter.key ? ' is-active' : ''}`}
                 onClick={() => setCategoryFilter(filter.key)}
               >
-                {filter.label}
+                {filter.key === 'ALL' ? `Tất cả (${packages.length})` : filter.label}
               </button>
             ))}
           </div>
@@ -140,7 +140,9 @@ export function MealCatalogView() {
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={<span className="ec-meta-text">Chưa có gói ăn thuộc mục tiêu này.</span>}
             >
-              <Button onClick={() => setCategoryFilter('ALL')}>Xem tất cả 9 gói</Button>
+              <Button onClick={() => setCategoryFilter('ALL')}>
+                Xem tất cả {packages.length} gói
+              </Button>
             </Empty>
           </div>
         ) : (

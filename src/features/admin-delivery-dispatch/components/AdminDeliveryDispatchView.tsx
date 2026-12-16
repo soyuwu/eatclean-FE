@@ -17,6 +17,7 @@ import { useAdminContext } from '../../../shared/admin/AdminContext'
 import { isMockEnabled } from '../../../shared/api/client'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import { formatDateTimeVn, formatDateVn } from '../../../shared/utils/format'
+import { useDeliveryZones } from '../../auth-account/hooks'
 import { useCatalogSystemData, useToggleZoneActive } from '../../admin-catalog-system/hooks'
 import type { AdminDeliveryZoneItem } from '../../admin-catalog-system/types'
 import { getWebhookEventBlockReason } from '../api'
@@ -68,11 +69,14 @@ export function AdminDeliveryDispatchView({
   const retryBookMutation = useRetryBookShipment(deliveryDate)
   const simulateWebhookMutation = useSimulateCarrierWebhook(deliveryDate)
 
-  const catalogQuery = useCatalogSystemData()
+  const catalogQuery = useCatalogSystemData(isAdmin)
+  const publicZonesQuery = useDeliveryZones()
   const toggleZoneMutation = useToggleZoneActive()
 
   const records = query.data?.records ?? []
-  const zones = catalogQuery.data?.delivery_zones ?? []
+  const zones = isAdmin
+    ? (catalogQuery.data?.delivery_zones ?? [])
+    : (publicZonesQuery.data ?? [])
   const mockMode = isMockEnabled()
 
   const [webhookDrawerRec, setWebhookDrawerRec] = useState<DispatchDeliveryRecord | null>(null)
@@ -228,7 +232,14 @@ export function AdminDeliveryDispatchView({
               )}
             </>
           ) : (
-            <StatusChip label="Lỗi API đặt chuyến (3/3)" tone="danger" />
+            <StatusChip
+              label={
+                r.api_retry_count > 0
+                  ? `Lỗi API đặt chuyến (${r.api_retry_count}/3)`
+                  : 'Chưa đặt chuyến 3PL'
+              }
+              tone="danger"
+            />
           )}
         </div>
       ),
