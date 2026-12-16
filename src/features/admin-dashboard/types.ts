@@ -16,7 +16,7 @@ export interface DashboardKpiSnapshot {
   plan_status: DeliveryDayPlanStatus
   total_orders: number
   total_revenue_vnd: number
-  aov_vnd: number
+  aov_vnd: number | null
   food_cost_pct: number | null
   material_waste_pct: number | null
   packing_error_pct: number | null
@@ -68,6 +68,9 @@ export interface OperationalActionItem {
 }
 
 export interface AdminDashboardResponse {
+  kpi_period?: { start_date: string; end_date: string; timezone: string }
+  kpi_status?: Record<string, string>
+  kpi_metrics?: Record<string, { numerator: number; denominator: number; rate_pct?: number | null; [key: string]: unknown }>
   kpi: DashboardKpiSnapshot
   daily_volumes: DailyDeliveryVolume[]
   pipeline_stages: DeliveryPipelineStage[]
