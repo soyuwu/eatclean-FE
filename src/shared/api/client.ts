@@ -1,4 +1,8 @@
 const LIVE_SESSION_KEY = 'eatclean_live_token_v1'
+export function getAuthAccessToken(): string | null {
+  if (typeof window === 'undefined' || isMockEnabled()) return null
+  return window.localStorage.getItem(LIVE_SESSION_KEY)
+}
 export function saveLiveToken(token: string): void { window.localStorage.setItem(LIVE_SESSION_KEY, token) }
 export function clearLiveToken(): void { window.localStorage.removeItem(LIVE_SESSION_KEY) }
 
@@ -65,7 +69,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     ...headers,
   }
 
-  const token = window.localStorage.getItem(LIVE_SESSION_KEY)
+  const token = getAuthAccessToken()
   if (token && !isMockEnabled()) requestHeaders.Authorization = `Bearer ${token}`
 
   let serializedBody: string | FormData | undefined
