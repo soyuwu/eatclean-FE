@@ -349,6 +349,34 @@ export function AdminDeliveryDispatchView({
                 </span>
               </Tooltip>
             )}
+            {r.delivery_status === 'OUT_FOR_DELIVERY' && (isWarehouse || isAdmin) && (
+              <>
+                <Button
+                  size="small"
+                  type="primary"
+                  loading={
+                    simulateWebhookMutation.isPending &&
+                    simulateWebhookMutation.variables?.order_delivery_id === r.order_delivery_id &&
+                    simulateWebhookMutation.variables?.event === 'DELIVERED'
+                  }
+                  onClick={() => void handleSimulate(r.order_delivery_id, 'DELIVERED')}
+                >
+                  Giao thành công
+                </Button>
+                <Button
+                  size="small"
+                  danger
+                  loading={
+                    simulateWebhookMutation.isPending &&
+                    simulateWebhookMutation.variables?.order_delivery_id === r.order_delivery_id &&
+                    simulateWebhookMutation.variables?.event === 'FAILED'
+                  }
+                  onClick={() => void handleSimulate(r.order_delivery_id, 'FAILED')}
+                >
+                  Giao thất bại
+                </Button>
+              </>
+            )}
             {(r.delivery_status === 'IN_PRODUCTION' || r.delivery_status === 'PLANNED') &&
               r.tracking_code && (
                 <Tooltip title="Túi hàng chưa hoàn tất đóng gói — cần hoàn tất ở màn Đóng gói A6 trước khi bàn giao tài xế">
@@ -678,7 +706,7 @@ export function AdminDeliveryDispatchView({
       >
         {liveDrawerRec && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {mockMode && (isWarehouse || isAdmin) && (
+            {(isWarehouse || isAdmin) && (
               <div
                 style={{
                   padding: 14,
@@ -690,7 +718,9 @@ export function AdminDeliveryDispatchView({
                 }}
               >
                 <div style={{ fontSize: 13, fontWeight: 700 }}>
-                  Giả lập cập nhật từ đối tác giao hàng (Chế độ dữ liệu mẫu)
+                  {mockMode
+                    ? 'Giả lập cập nhật từ đối tác giao hàng (Chế độ dữ liệu mẫu)'
+                    : 'Cập nhật trạng thái vận đơn (Mô phỏng đối tác giao hàng)'}
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {SIMULATED_WEBHOOK_BUTTONS.map(({ event, label, danger }) => {

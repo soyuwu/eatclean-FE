@@ -4,7 +4,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { Link } from 'react-router'
 import { useAdminContext } from '../../../shared/admin/AdminContext'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
-import { formatDateTimeVn, formatDateVn, formatVnd } from '../../../shared/utils/format'
+import { formatDateTimeVn, formatDateVn, formatQty, formatVnd } from '../../../shared/utils/format'
 import { isWeekend, parseIsoDate, toIsoDate } from '../../meal-catalog/schedule'
 import { usePlanningByDate, useRunManualCutoff } from '../hooks'
 import type { DeliveryDayPlanMaterial, PlannedProductionBatch } from '../types'
@@ -205,7 +205,7 @@ export function AdminPlanningBomView({
       width: 100,
       render: (val: number, r) => (
         <span className="tabular-nums" style={{ whiteSpace: 'nowrap' }}>
-          {val} {r.unit}
+          {formatQty(val)} {r.unit}
         </span>
       ),
     },
@@ -217,7 +217,7 @@ export function AdminPlanningBomView({
       width: 100,
       render: (val: number, r) => (
         <span className="tabular-nums" style={{ whiteSpace: 'nowrap' }}>
-          {val} {r.unit}
+          {formatQty(val)} {r.unit}
         </span>
       ),
     },
@@ -229,7 +229,7 @@ export function AdminPlanningBomView({
       width: 96,
       render: (val: number, r) => (
         <span className="tabular-nums" style={{ whiteSpace: 'nowrap' }}>
-          {val} {r.unit}
+          {formatQty(val)} {r.unit}
         </span>
       ),
     },
@@ -247,7 +247,7 @@ export function AdminPlanningBomView({
             whiteSpace: 'nowrap',
           }}
         >
-          {val} {r.unit}
+          {formatQty(val)} {r.unit}
         </strong>
       ),
     },

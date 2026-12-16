@@ -18,7 +18,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { useAdminContext } from '../../../shared/admin/AdminContext'
 import { isMockEnabled } from '../../../shared/api/client'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
-import { formatDateTimeVn, formatDateVn, formatVnd } from '../../../shared/utils/format'
+import { formatDateTimeVn, formatDateVn, formatQty, formatVnd } from '../../../shared/utils/format'
 import { useProductionPacking } from '../../admin-production-packing/hooks'
 import { toIsoDate } from '../../meal-catalog/schedule'
 import {
@@ -505,7 +505,7 @@ export function AdminProcurementInventoryView({
       width: 120,
       render: (val: number, r) => (
         <strong className="tabular-nums" style={{ whiteSpace: 'nowrap' }}>
-          {val} {r.unit}
+          {formatQty(val)} {r.unit}
         </strong>
       ),
     },
@@ -526,7 +526,7 @@ export function AdminProcurementInventoryView({
               whiteSpace: 'nowrap',
             }}
           >
-            {effectiveReserved} {r.unit}
+            {formatQty(effectiveReserved)} {r.unit}
           </span>
         )
       },
@@ -639,7 +639,7 @@ export function AdminProcurementInventoryView({
       render: (val: number, r) => (
         <strong className="tabular-nums" style={{ whiteSpace: 'nowrap' }}>
           {r.reason === 'RECEIPT' ? '+' : '−'}
-          {val} {r.unit}
+          {formatQty(val)} {r.unit}
         </strong>
       ),
     },
@@ -1009,8 +1009,8 @@ export function AdminProcurementInventoryView({
                                 <div>
                                   <strong>{item.ingredient_name}</strong>
                                   <div className="ec-meta-text tabular-nums">
-                                    Đặt: {item.ordered_qty} {item.unit} · Đã nhập:{' '}
-                                    {item.received_qty_total} {item.unit}
+                                    Đặt: {formatQty(item.ordered_qty)} {item.unit} · Đã nhập:{' '}
+                                    {formatQty(item.received_qty_total)} {item.unit}
                                     {item.unit_price && item.unit_price > 0
                                       ? ` · ${formatVnd(item.unit_price)}/${item.unit}`
                                       : ' · Chưa có đơn giá'}
@@ -1020,7 +1020,7 @@ export function AdminProcurementInventoryView({
                                   <StatusChip label="Đã hủy" tone="neutral" />
                                 ) : remaining > 0 ? (
                                   <StatusChip
-                                    label={`Còn thiếu ${remaining} ${item.unit}`}
+                                    label={`Còn thiếu ${formatQty(remaining)} ${item.unit}`}
                                     tone="orange"
                                   />
                                 ) : (
@@ -1621,7 +1621,7 @@ export function AdminProcurementInventoryView({
                   }}
                 >
                   <span>
-                    {item.ingredient_name} ({item.ordered_qty} {item.unit})
+                    {item.ingredient_name} ({formatQty(item.ordered_qty)} {item.unit})
                   </span>
                   <strong className="tabular-nums">
                     {formatVnd(item.ordered_qty * (item.unit_price ?? 0))}
@@ -1674,7 +1674,7 @@ export function AdminProcurementInventoryView({
             <div className="ec-meta-text">
               Nguyên liệu: <strong>{issueLot.ingredient_name}</strong> · Tồn hiện có:{' '}
               <strong className="tabular-nums">
-                {issueLot.quantity_on_hand} {issueLot.unit}
+                {formatQty(issueLot.quantity_on_hand)} {issueLot.unit}
               </strong>{' '}
               (HSD: {formatDateVn(issueLot.expiry_date)})
             </div>
@@ -1710,7 +1710,7 @@ export function AdminProcurementInventoryView({
               />
               {issueQty > issueLot.quantity_on_hand && (
                 <div style={{ color: 'var(--ec-danger)', fontSize: 12, marginTop: 4 }}>
-                  Vượt tồn kho hiện có ({issueLot.quantity_on_hand} {issueLot.unit}) — hệ thống sẽ
+                  Vượt tồn kho hiện có ({formatQty(issueLot.quantity_on_hand)} {issueLot.unit}) — hệ thống sẽ
                   chặn.
                 </div>
               )}

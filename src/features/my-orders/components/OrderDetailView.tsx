@@ -530,7 +530,8 @@ export function OrderDetailView() {
                 <h2 className="ec-section-title">Lịch giao 5 ngày ({detail.deliveries.length} lần giao)</h2>
 
                 {detail.deliveries.map((del) => {
-                  const daysLeftToComplain = getComplaintDaysRemaining(del.delivery_date)
+                  const daysLeftToComplain = getComplaintDaysRemaining(del.delivery_date, now)
+                  const isBeforeDeliveryDate = del.delivery_date > dayjs(now).format('YYYY-MM-DD')
                   const hasOpenComplaint = Boolean(del.has_open_complaint)
                   const isFullyClaimed = Boolean(del.is_fully_claimed)
                   const canComplain =
@@ -709,6 +710,10 @@ export function OrderDetailView() {
                               ) : isFullyClaimed ? (
                                 <Button size="small" type="default" disabled>
                                   Đã xử lý khiếu nại
+                                </Button>
+                              ) : isBeforeDeliveryDate ? (
+                                <Button size="small" type="default" disabled>
+                                  Chưa tới ngày giao để khiếu nại
                                 </Button>
                               ) : (
                                 <Button size="small" type="default" disabled>
