@@ -16,7 +16,7 @@ import {
 import type { ColumnsType } from 'antd/es/table'
 import { useAdminContext } from '../../../shared/admin/AdminContext'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
-import { formatDateVn, formatKcal, formatMacroSummary } from '../../../shared/utils/format'
+import { formatDateVn, formatKcal, formatMacroSummary, formatQty } from '../../../shared/utils/format'
 import { findUnreadyQcItems } from '../api'
 import {
   useCompletePacking,
@@ -287,7 +287,7 @@ export function AdminProductionPackingView({
                 ? r.material_lots
                     .map(
                       (l) =>
-                        `${l.lot_code} (${l.used_qty}${l.unit}${l.expiry_date ? ` · HSD ${formatDateVn(l.expiry_date)}` : ''})`,
+                        `${l.lot_code} (${formatQty(l.used_qty)}${l.unit}${l.expiry_date ? ` · HSD ${formatDateVn(l.expiry_date)}` : ''})`,
                     )
                     .join(', ')
                 : 'Chưa xuất lô nguyên liệu'}

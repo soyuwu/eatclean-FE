@@ -51,3 +51,9 @@ export function maskAccountNumber(accountNo: string): string {
   if (trimmed.length <= 4) return trimmed
   return `•••• ${trimmed.slice(-4)}`
 }
+
+export function formatQty(qty: number, maxDecimals = 3): string {
+  if (!Number.isFinite(qty)) return '0'
+  const rounded = Number(qty.toFixed(maxDecimals))
+  return String(Object.is(rounded, -0) ? 0 : rounded)
+}

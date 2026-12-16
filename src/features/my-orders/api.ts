@@ -303,8 +303,9 @@ export function isSameDayBeforeMidnight(placedAtIso: string, now: Date = new Dat
 export function getComplaintDaysRemaining(deliveryDateIso: string, now: Date = new Date()): number {
   const delDate = parseIsoDate(deliveryDateIso)
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const diffDays = Math.floor((today.getTime() - delDate.getTime()) / (1000 * 60 * 60 * 24))
-  return Math.max(0, 5 - diffDays)
+  const diffDays = Math.round((today.getTime() - delDate.getTime()) / (1000 * 60 * 60 * 24))
+  if (diffDays < 0 || diffDays >= 5) return 0
+  return 5 - diffDays
 }
 
 export function getOrderCancelEligibility(
