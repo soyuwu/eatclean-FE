@@ -85,11 +85,6 @@ export function OrderDetailView() {
     return (supportCasesQuery.data ?? []).filter((c) => {
       if (c.order_code !== detail.order.order_code || c.status !== 'OPEN') return false
       const latestRefund = c.refunds[0]
-      const isPendingDeliveryFaultCheck =
-        c.case_type === 'DELIVERY_FAILED' &&
-        !c.reason_code &&
-        latestRefund?.status !== 'FAILED'
-      if (isPendingDeliveryFaultCheck) return false
       const missingBank = !c.refund_account_no && c.estimated_refund_amount > 0
       const failedRefund = latestRefund?.status === 'FAILED'
       return missingBank || failedRefund
@@ -722,7 +717,7 @@ export function OrderDetailView() {
                               ))}
 
                             {del.status === 'FAILED' && (
-                              <Link to="/support">
+                              <Link to={`/support?refundDelivery=${encodeURIComponent(del.id)}`}>
                                 <Button size="small" type="default">
                                   Xem yêu cầu hoàn tiền
                                 </Button>
@@ -876,8 +871,9 @@ export function OrderDetailView() {
                       }}
                     >
                       <div className="ec-meta-text" style={{ color: 'var(--ec-text-variant)' }}>
-                        Hồ sơ <strong className="tabular-nums">{sc.case_code}</strong> cần cập nhật
-                        tài khoản để hoàn{' '}
+                        {sc.case_type === 'DELIVERY_FAILED' && !sc.reason_code
+                          ? 'CSKH đang xác minh nguyên nhân. Bạn có thể nhập trước tài khoản nhận tiền; việc này chưa đồng nghĩa hoàn tiền đã được duyệt.'
+                          : 'Hồ sơ cần cập nhật tài khoản để hoàn'}{' '}
                         <strong className="tabular-nums" style={{ color: 'var(--ec-primary)' }}>
                           {formatVnd(sc.estimated_refund_amount)}
                         </strong>
