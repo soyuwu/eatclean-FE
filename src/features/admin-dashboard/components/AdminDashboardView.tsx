@@ -172,11 +172,17 @@ export function AdminDashboardView({
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span className="ec-meta-text">SLA hỗ trợ ≤ 48h:</span>
-                <strong className="tabular-nums">{data.kpi.support_sla_48h_pct}%</strong>
-                <StatusChip
-                  label={data.kpi.support_sla_48h_pct >= 90 ? 'Đạt' : 'Cảnh báo'}
-                  tone={data.kpi.support_sla_48h_pct >= 90 ? 'success' : 'danger'}
-                />
+                <strong className="tabular-nums">
+                  {data.kpi.support_sla_48h_pct != null ? `${data.kpi.support_sla_48h_pct}%` : '—'}
+                </strong>
+                {data.kpi.support_sla_48h_pct == null ? (
+                  <StatusChip label="Chưa có dữ liệu" tone="neutral" />
+                ) : (
+                  <StatusChip
+                    label={data.kpi.support_sla_48h_pct >= 90 ? 'Đạt' : 'Cảnh báo'}
+                    tone={data.kpi.support_sla_48h_pct >= 90 ? 'success' : 'danger'}
+                  />
+                )}
               </div>
             </div>
           </div>
@@ -185,78 +191,116 @@ export function AdminDashboardView({
           <section className="ec-kpi-grid" aria-label="6 chỉ số KPI vận hành">
             <article className="ec-kpi-card">
               <div className="ec-meta-text">Giá trị đơn TB (AOV)</div>
-              <div className="ec-kpi-value tabular-nums">{formatVnd(data.kpi.aov_vnd)}</div>
+              <div className="ec-kpi-value tabular-nums">
+                {data.kpi.total_orders > 0 ? formatVnd(data.kpi.aov_vnd) : '—'}
+              </div>
               <div className="ec-kpi-footer">
                 <span className="ec-meta-text">Mục tiêu +15% add-on</span>
-                <StatusChip label="Đạt" tone="brand" />
+                {data.kpi.total_orders > 0 ? (
+                  <StatusChip label="Đạt" tone="brand" />
+                ) : (
+                  <StatusChip label="Chưa có dữ liệu" tone="neutral" />
+                )}
               </div>
             </article>
 
-            <article className={`ec-kpi-card${data.kpi.food_cost_pct > 35 ? ' is-alert' : ''}`}>
+            <article
+              className={`ec-kpi-card${data.kpi.food_cost_pct != null && data.kpi.food_cost_pct > 35 ? ' is-alert' : ''}`}
+            >
               <div className="ec-meta-text">Food Cost %</div>
-              <div className="ec-kpi-value tabular-nums">{data.kpi.food_cost_pct}%</div>
+              <div className="ec-kpi-value tabular-nums">
+                {data.kpi.food_cost_pct != null ? `${data.kpi.food_cost_pct}%` : '—'}
+              </div>
               <div className="ec-kpi-footer">
                 <span className="ec-meta-text">Ngưỡng ≤ 35%</span>
-                <StatusChip
-                  label={data.kpi.food_cost_pct <= 35 ? 'Đạt' : 'Vượt ngưỡng'}
-                  tone={data.kpi.food_cost_pct <= 35 ? 'success' : 'danger'}
-                />
+                {data.kpi.food_cost_pct == null ? (
+                  <StatusChip label="Chưa có dữ liệu" tone="neutral" />
+                ) : (
+                  <StatusChip
+                    label={data.kpi.food_cost_pct <= 35 ? 'Đạt' : 'Vượt ngưỡng'}
+                    tone={data.kpi.food_cost_pct <= 35 ? 'success' : 'danger'}
+                  />
+                )}
               </div>
             </article>
 
             <article
-              className={`ec-kpi-card${data.kpi.material_waste_pct > 3 ? ' is-alert' : ''}`}
+              className={`ec-kpi-card${data.kpi.material_waste_pct != null && data.kpi.material_waste_pct > 3 ? ' is-alert' : ''}`}
             >
               <div className="ec-meta-text">Hao hụt nguyên liệu</div>
-              <div className="ec-kpi-value tabular-nums">{data.kpi.material_waste_pct}%</div>
+              <div className="ec-kpi-value tabular-nums">
+                {data.kpi.material_waste_pct != null ? `${data.kpi.material_waste_pct}%` : '—'}
+              </div>
               <div className="ec-kpi-footer">
                 <span className="ec-meta-text">Ngưỡng ≤ 3%</span>
-                <StatusChip
-                  label={data.kpi.material_waste_pct <= 3 ? 'Đạt' : 'Vượt ngưỡng'}
-                  tone={data.kpi.material_waste_pct <= 3 ? 'success' : 'danger'}
-                />
+                {data.kpi.material_waste_pct == null ? (
+                  <StatusChip label="Chưa có dữ liệu" tone="neutral" />
+                ) : (
+                  <StatusChip
+                    label={data.kpi.material_waste_pct <= 3 ? 'Đạt' : 'Vượt ngưỡng'}
+                    tone={data.kpi.material_waste_pct <= 3 ? 'success' : 'danger'}
+                  />
+                )}
               </div>
             </article>
 
             <article
-              className={`ec-kpi-card${data.kpi.packing_error_pct >= 1 ? ' is-alert' : ''}`}
+              className={`ec-kpi-card${data.kpi.packing_error_pct != null && data.kpi.packing_error_pct >= 1 ? ' is-alert' : ''}`}
             >
               <div className="ec-meta-text">Đóng gói sai / thiếu</div>
-              <div className="ec-kpi-value tabular-nums">{data.kpi.packing_error_pct}%</div>
+              <div className="ec-kpi-value tabular-nums">
+                {data.kpi.packing_error_pct != null ? `${data.kpi.packing_error_pct}%` : '—'}
+              </div>
               <div className="ec-kpi-footer">
                 <span className="ec-meta-text">Ngưỡng &lt; 1%</span>
-                <StatusChip
-                  label={data.kpi.packing_error_pct < 1 ? 'Đạt' : 'Vượt ngưỡng'}
-                  tone={data.kpi.packing_error_pct < 1 ? 'success' : 'danger'}
-                />
+                {data.kpi.packing_error_pct == null ? (
+                  <StatusChip label="Chưa có dữ liệu" tone="neutral" />
+                ) : (
+                  <StatusChip
+                    label={data.kpi.packing_error_pct < 1 ? 'Đạt' : 'Vượt ngưỡng'}
+                    tone={data.kpi.packing_error_pct < 1 ? 'success' : 'danger'}
+                  />
+                )}
               </div>
             </article>
 
             <article
-              className={`ec-kpi-card${data.kpi.on_time_delivery_pct < 95 ? ' is-alert' : ''}`}
+              className={`ec-kpi-card${data.kpi.on_time_delivery_pct != null && data.kpi.on_time_delivery_pct < 95 ? ' is-alert' : ''}`}
             >
               <div className="ec-meta-text">Giao đúng giờ (6–8h)</div>
-              <div className="ec-kpi-value tabular-nums">{data.kpi.on_time_delivery_pct}%</div>
+              <div className="ec-kpi-value tabular-nums">
+                {data.kpi.on_time_delivery_pct != null ? `${data.kpi.on_time_delivery_pct}%` : '—'}
+              </div>
               <div className="ec-kpi-footer">
                 <span className="ec-meta-text">Ngưỡng ≥ 95%</span>
-                <StatusChip
-                  label={data.kpi.on_time_delivery_pct >= 95 ? 'Đạt' : 'Dưới ngưỡng'}
-                  tone={data.kpi.on_time_delivery_pct >= 95 ? 'success' : 'danger'}
-                />
+                {data.kpi.on_time_delivery_pct == null ? (
+                  <StatusChip label="Chưa có dữ liệu" tone="neutral" />
+                ) : (
+                  <StatusChip
+                    label={data.kpi.on_time_delivery_pct >= 95 ? 'Đạt' : 'Dưới ngưỡng'}
+                    tone={data.kpi.on_time_delivery_pct >= 95 ? 'success' : 'danger'}
+                  />
+                )}
               </div>
             </article>
 
             <article
-              className={`ec-kpi-card${data.kpi.reorder_rate_pct < 40 ? ' is-alert' : ''}`}
+              className={`ec-kpi-card${data.kpi.reorder_rate_pct != null && data.kpi.reorder_rate_pct < 40 ? ' is-alert' : ''}`}
             >
               <div className="ec-meta-text">Khách đặt lại (3 tháng)</div>
-              <div className="ec-kpi-value tabular-nums">{data.kpi.reorder_rate_pct}%</div>
+              <div className="ec-kpi-value tabular-nums">
+                {data.kpi.reorder_rate_pct != null ? `${data.kpi.reorder_rate_pct}%` : '—'}
+              </div>
               <div className="ec-kpi-footer">
                 <span className="ec-meta-text">Ngưỡng ≥ 40%</span>
-                <StatusChip
-                  label={data.kpi.reorder_rate_pct >= 40 ? 'Đạt' : 'Dưới ngưỡng'}
-                  tone={data.kpi.reorder_rate_pct >= 40 ? 'success' : 'warning'}
-                />
+                {data.kpi.reorder_rate_pct == null ? (
+                  <StatusChip label="Chưa có dữ liệu" tone="neutral" />
+                ) : (
+                  <StatusChip
+                    label={data.kpi.reorder_rate_pct >= 40 ? 'Đạt' : 'Dưới ngưỡng'}
+                    tone={data.kpi.reorder_rate_pct >= 40 ? 'success' : 'warning'}
+                  />
+                )}
               </div>
             </article>
           </section>

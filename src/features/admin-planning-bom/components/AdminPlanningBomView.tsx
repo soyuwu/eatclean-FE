@@ -109,19 +109,29 @@ export function AdminPlanningBomView({
     modal.confirm({
       title: `Chạy chốt nhu cầu thủ công cho ngày giao ${formatDateVn(deliveryDate)}?`,
       content:
-        'Hệ thống sẽ gom các lần giao đã lên lịch sang kế hoạch, tính bảng BOM (+3% hao hụt), giữ chỗ tồn kho FEFO, tạo đơn mua hàng nháp và đặt vận đơn hàng loạt.',
+        'Hệ thống sẽ gom các lần giao đã lên lịch sang kế hoạch, tính bảng BOM (cộng tỷ lệ hao hụt theo cấu hình hệ thống), giữ chỗ tồn kho FEFO, tạo đơn mua hàng nháp và đặt vận đơn hàng loạt.',
       okText: 'Chạy chốt ngay',
       cancelText: 'Hủy',
       onOk: async () => {
         try {
           const result = await cutoffMutation.mutateAsync()
+          const localizedMessage =
+            result.message === 'Delivery plan locked'
+              ? `Đã chốt kế hoạch ngày giao ${formatDateVn(deliveryDate)} thành công.`
+              : result.message === 'Already locked'
+                ? `Kế hoạch ngày giao ${formatDateVn(deliveryDate)} đã khóa sổ trước đó — hệ thống không tạo dữ liệu trùng lặp.`
+                : result.message
           if (result.idempotent_skipped) {
-            message.info(result.message)
+            message.info(localizedMessage)
           } else {
-            message.success(result.message)
+            message.success(localizedMessage)
           }
         } catch (err) {
-          message.error(err instanceof Error ? err.message : 'Chạy chốt thất bại')
+          const rawMsg = err instanceof Error ? err.message : ''
+          const localizedErr = rawMsg.includes('No paid deliveries to plan')
+            ? `Ngày giao ${formatDateVn(deliveryDate)} chưa có lần giao đã thanh toán nào để chốt kế hoạch.`
+            : rawMsg || 'Chạy chốt thất bại'
+          message.error(localizedErr)
         }
       },
     })
@@ -244,6 +254,9 @@ export function AdminPlanningBomView({
   ]
 
   const isPlanLocked = Boolean(data && data.plan.status !== 'OPEN')
+  const hasNoDeliveries = Boolean(
+    data && data.plan.status === 'OPEN' && data.plan.total_deliveries === 0,
+  )
   const cutoffBlockReason = isSelectedWeekend
     ? 'Không chạy chốt cho Thứ Bảy / Chủ Nhật'
     : hasMissingRecipes
@@ -253,7 +266,11 @@ export function AdminPlanningBomView({
     ? 'Chỉ Quản trị viên mới được phép chạy chốt nhu cầu'
     : isPlanLocked
       ? 'Kế hoạch ngày này đã khóa sổ'
-      : cutoffBlockReason ?? undefined
+      : cutoffBlockReason
+        ? cutoffBlockReason
+        : hasNoDeliveries
+          ? 'Ngày giao này chưa có lần giao đã thanh toán nào để chốt nhu cầu'
+          : undefined
   const activeStep = data ? getActiveMilestoneStep(data.plan.status, data.plan.delivery_date) : 1
 
   return (
@@ -312,7 +329,9 @@ export function AdminPlanningBomView({
                 <span>
                   <Button
                     type="primary"
-                    disabled={!canRunCutoff || isPlanLocked || Boolean(cutoffBlockReason)}
+                    disabled={
+                      !canRunCutoff || isPlanLocked || Boolean(cutoffBlockReason) || hasNoDeliveries
+                    }
                     loading={cutoffMutation.isPending}
                     onClick={handleManualCutoff}
                   >
@@ -465,7 +484,11 @@ export function AdminPlanningBomView({
                   emptyText: (
                     <Empty
                       image={Empty.PRESENTED_IMAGE_SIMPLE}
-                      description="Không tìm thấy món ăn phù hợp từ khóa"
+                      description={
+                        Boolean(q)
+                          ? 'Không tìm thấy món ăn phù hợp từ khóa'
+                          : 'Chưa có món ăn nào trong kế hoạch ngày này'
+                      }
                     >
                       {Boolean(q) && (
                         <Button size="small" onClick={clearSearch}>
@@ -488,7 +511,7 @@ export function AdminPlanningBomView({
                 }}
               >
                 <h2 className="ec-section-title">Bảng nhu cầu nguyên liệu (BOM)</h2>
-                <span className="ec-meta-text">Đã cộng 3% hao hụt &amp; trừ tồn FEFO</span>
+                <span className="ec-meta-text">Đã cộng hao hụt theo cấu hình &amp; trừ tồn FEFO</span>
               </div>
               <Table<DeliveryDayPlanMaterial>
                 rowKey="id"
@@ -500,7 +523,11 @@ export function AdminPlanningBomView({
                   emptyText: (
                     <Empty
                       image={Empty.PRESENTED_IMAGE_SIMPLE}
-                      description="Không tìm thấy nguyên liệu phù hợp"
+                      description={
+                        Boolean(q)
+                          ? 'Không tìm thấy nguyên liệu phù hợp'
+                          : 'Chưa có nhu cầu nguyên liệu cho ngày này'
+                      }
                     >
                       {Boolean(q) && (
                         <Button size="small" onClick={clearSearch}>

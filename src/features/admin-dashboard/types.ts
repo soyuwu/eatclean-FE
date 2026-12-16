@@ -17,12 +17,12 @@ export interface DashboardKpiSnapshot {
   total_orders: number
   total_revenue_vnd: number
   aov_vnd: number
-  food_cost_pct: number
-  material_waste_pct: number
-  packing_error_pct: number
-  on_time_delivery_pct: number
-  reorder_rate_pct: number
-  support_sla_48h_pct: number
+  food_cost_pct: number | null
+  material_waste_pct: number | null
+  packing_error_pct: number | null
+  on_time_delivery_pct: number | null
+  reorder_rate_pct: number | null
+  support_sla_48h_pct: number | null
 }
 
 export interface DailyDeliveryVolume {

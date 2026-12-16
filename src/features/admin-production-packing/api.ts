@@ -182,7 +182,13 @@ export async function recordBatchQc(
 
   return apiRequest<{ passed: boolean; message: string }>(
     `/admin/production-batches/${payload.production_batch_id}/qc`,
-    { method: 'POST', body: payload },
+    {
+      method: 'POST',
+      body: {
+        core_temp_c: payload.core_temp_c,
+        qc_note: payload.qc_note,
+      },
+    },
   )
 }
 

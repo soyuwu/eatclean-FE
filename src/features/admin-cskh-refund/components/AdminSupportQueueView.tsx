@@ -673,6 +673,7 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
                               value={resolutionNote}
                               onChange={(e) => setResolutionNote(e.target.value)}
                               placeholder="Ghi chú xác minh của CSKH..."
+                              disabled={!canHandleSupport}
                             />
 
                             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>

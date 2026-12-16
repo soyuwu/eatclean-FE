@@ -211,7 +211,7 @@ export function MealCatalogView() {
           onCancel={() => setActivePackage(null)}
           footer={null}
           width={560}
-          destroyOnClose
+          destroyOnHidden
         >
           {activePackage && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>

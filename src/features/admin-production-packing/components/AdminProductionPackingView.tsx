@@ -15,7 +15,6 @@ import {
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useAdminContext } from '../../../shared/admin/AdminContext'
-import { getMockTimeline } from '../../../shared/admin/mockDates'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import { formatDateVn, formatKcal, formatMacroSummary } from '../../../shared/utils/format'
 import { findUnreadyQcItems } from '../api'
@@ -468,10 +467,9 @@ export function AdminProductionPackingView({
     isSelectedSlotFull,
   ])
 
-  const timelineHint = useMemo(() => {
-    const tl = getMockTimeline()
-    return `Chọn ngày giao ${formatDateVn(tl.dayX)} hoặc ${formatDateVn(tl.dayXPlus1)} trên thanh Topbar để xem lệnh sản xuất mẫu.`
-  }, [])
+  const emptyDescription = useMemo(() => {
+    return `Ngày giao ${formatDateVn(deliveryDate)} chưa có lệnh sản xuất hoặc túi đóng gói nào. Vui lòng chạy Chốt nhu cầu tại mục Kế hoạch ngày giao hoặc chọn một ngày giao khác trên thanh Topbar.`
+  }, [deliveryDate])
 
   const printablePackings = packings.filter((p) => Boolean(p.tracking_code))
   const blockedA6Packings = packings.filter((p) => !p.tracking_code)
@@ -484,7 +482,7 @@ export function AdminProductionPackingView({
       onRetry={() => void query.refetch()}
       isEmpty={!data || (batches.length === 0 && packings.length === 0)}
       emptyTitle={`Chưa có lệnh sản xuất & đóng gói cho ngày ${formatDateVn(deliveryDate)}`}
-      emptyDescription={timelineHint}
+      emptyDescription={emptyDescription}
       loadingSkeleton={
         <div className="ec-card" style={{ padding: 20 }}>
           <Skeleton active paragraph={{ rows: 6 }} />
@@ -870,7 +868,7 @@ export function AdminProductionPackingView({
                 setCoreTemp(typeof v === 'number' && !Number.isNaN(v) ? v : null)
               }
               style={{ width: '100%' }}
-              addonAfter="°C"
+              suffix="°C"
             />
             {coreTemp === null && (
               <div className="ec-meta-text" style={{ marginTop: 4, color: 'var(--ec-warning)' }}>

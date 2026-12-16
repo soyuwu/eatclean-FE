@@ -520,7 +520,7 @@ export function AccountDashboardView() {
         open={addressModalOpen}
         onCancel={() => setAddressModalOpen(false)}
         footer={null}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form<AddressUpsertRequest>
           form={addressForm}

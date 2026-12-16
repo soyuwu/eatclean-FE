@@ -376,7 +376,11 @@ export function OrderDetailView() {
                     <div className="ec-meta-text" style={{ marginTop: 4, fontSize: 13 }}>
                       {detail.package_name} ·{' '}
                       <strong className="tabular-nums" style={{ color: 'var(--ec-primary)' }}>
-                        {formatVnd(detail.total_paid_amount)}
+                        {formatVnd(
+                          detail.order.status === 'PLACED'
+                            ? detail.payment.amount
+                            : detail.total_paid_amount || detail.payment.amount,
+                        )}
                       </strong>
                     </div>
                   </div>
@@ -483,7 +487,7 @@ export function OrderDetailView() {
                     </div>
                   )}
                 </section>
-              ) : (
+              ) : detail.order.status === 'CANCELLED' ? null : (
                 <section className="ec-schedule-locked-box">
                   <div>
                     <div style={{ fontSize: 14, fontWeight: 700 }}>
@@ -767,21 +771,34 @@ export function OrderDetailView() {
                       {formatVnd(detail.deliveries.reduce((sum, d) => sum + d.delivery_fee, 0))}
                     </span>
                   </div>
-                  {detail.deliveries.some((d) => (d.addons?.length ?? 0) > 0) && (
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span className="ec-meta-text">Sản phẩm dùng kèm</span>
-                      <span className="tabular-nums">
-                        {formatVnd(
-                          detail.deliveries.reduce(
-                            (sum, d) =>
-                              sum +
-                              (d.addons ?? []).reduce((s, a) => s + a.unit_price * a.quantity, 0),
+                  {(() => {
+                    const totalDeliveryFee = detail.deliveries.reduce(
+                      (sum, d) => sum + d.delivery_fee,
+                      0,
+                    )
+                    const explicitAddOnTotal = detail.deliveries.reduce(
+                      (sum, d) =>
+                        sum +
+                        (d.addons ?? []).reduce((s, a) => s + a.unit_price * a.quantity, 0),
+                      0,
+                    )
+                    const referenceOrderTotal =
+                      detail.payment.amount > 0 ? detail.payment.amount : detail.total_paid_amount
+                    const effectiveAddOnTotal =
+                      explicitAddOnTotal > 0
+                        ? explicitAddOnTotal
+                        : Math.max(
                             0,
-                          ),
-                        )}
-                      </span>
-                    </div>
-                  )}
+                            referenceOrderTotal - detail.order.package_price - totalDeliveryFee,
+                          )
+                    if (effectiveAddOnTotal <= 0) return null
+                    return (
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span className="ec-meta-text">Sản phẩm dùng kèm</span>
+                        <span className="tabular-nums">{formatVnd(effectiveAddOnTotal)}</span>
+                      </div>
+                    )
+                  })()}
                   <div
                     style={{
                       display: 'flex',
@@ -795,7 +812,11 @@ export function OrderDetailView() {
                       {detail.order.status === 'PLACED' ? 'Tổng cần thanh toán' : 'Tổng đã thanh toán'}
                     </span>
                     <strong className="tabular-nums" style={{ color: 'var(--ec-primary)' }}>
-                      {formatVnd(detail.total_paid_amount)}
+                      {formatVnd(
+                        detail.order.status === 'PLACED'
+                          ? detail.payment.amount
+                          : detail.total_paid_amount || detail.payment.amount,
+                      )}
                     </strong>
                   </div>
                 </div>
@@ -871,11 +892,11 @@ export function OrderDetailView() {
                 <div className="ec-delivery-card">
                   <h2 className="ec-section-title">Hủy đơn hàng</h2>
                   <p className="ec-meta-text" style={{ margin: 0, lineHeight: '19px' }}>
-                    {detail.order.status === 'PLACED'
-                      ? 'Đơn hàng chưa thanh toán — bạn có thể hủy ngay lập tức mà không phát sinh giao dịch hoàn tiền.'
-                      : cancelEligibility.canCancel
-                        ? 'Bạn có thể hủy cả đơn (hoàn 100%) trước 23:59 của 3 ngày trước lần giao đầu tiên.'
-                        : cancelEligibility.reason}
+                    {cancelEligibility.canCancel
+                      ? detail.order.status === 'PLACED'
+                        ? 'Đơn hàng chưa thanh toán — bạn có thể hủy ngay lập tức mà không phát sinh giao dịch hoàn tiền.'
+                        : 'Bạn có thể hủy cả đơn (hoàn 100%) trước 23:59 của 3 ngày trước lần giao đầu tiên.'
+                      : cancelEligibility.reason}
                   </p>
                   <Button
                     danger
@@ -954,7 +975,10 @@ export function OrderDetailView() {
                 ) : (
                   <>
                     Toàn bộ 5 lần giao sẽ bị hủy và yêu cầu hoàn tiền{' '}
-                    <strong>100% ({formatVnd(detail.total_paid_amount)})</strong> sẽ được chuyển
+                    <strong>
+                  100% ({formatVnd(detail.total_paid_amount || detail.payment.amount)})
+                </strong>{' '}
+                sẽ được chuyển
                     sang bộ phận CSKH.
                   </>
                 )}
