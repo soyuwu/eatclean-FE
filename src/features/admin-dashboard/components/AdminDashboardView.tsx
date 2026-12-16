@@ -26,6 +26,7 @@ export function AdminDashboardView({
   const { clearSearch } = useAdminContext()
   const dashboardQuery = useAdminDashboard(deliveryDate)
   const data = dashboardQuery.data
+  const aovGrowthPct = data?.kpi_metrics?.aov_growth_pct?.rate_pct
 
   const dishColumns: ColumnsType<DishPortionSummary> = [
     {
@@ -192,14 +193,20 @@ export function AdminDashboardView({
             <article className="ec-kpi-card">
               <div className="ec-meta-text">Giá trị đơn TB (AOV)</div>
               <div className="ec-kpi-value tabular-nums">
-                {data.kpi.total_orders > 0 ? formatVnd(data.kpi.aov_vnd) : '—'}
+                {data.kpi.aov_vnd != null ? formatVnd(data.kpi.aov_vnd) : '—'}
               </div>
               <div className="ec-kpi-footer">
-                <span className="ec-meta-text">Mục tiêu +15% add-on</span>
-                {data.kpi.total_orders > 0 ? (
-                  <StatusChip label="Đạt" tone="brand" />
+                <span className="ec-meta-text">Mục tiêu tăng trưởng ≥ 15%</span>
+                {aovGrowthPct != null ? (
+                  <StatusChip
+                    label={aovGrowthPct >= 15 ? `Đạt · ${aovGrowthPct.toFixed(1)}%` : `${aovGrowthPct.toFixed(1)}%`}
+                    tone={aovGrowthPct >= 15 ? 'success' : 'warning'}
+                  />
                 ) : (
-                  <StatusChip label="Chưa có dữ liệu" tone="neutral" />
+                  <StatusChip
+                    label={data.kpi.aov_vnd != null ? 'Chưa đủ kỳ gốc' : 'Chưa có dữ liệu'}
+                    tone="neutral"
+                  />
                 )}
               </div>
             </article>
@@ -434,7 +441,11 @@ export function AdminDashboardView({
                   emptyText: (
                     <Empty
                       image={Empty.PRESENTED_IMAGE_SIMPLE}
-                      description="Không tìm thấy món ăn phù hợp từ khóa"
+                      description={
+                        Boolean(searchKeyword.trim())
+                          ? 'Không tìm thấy món ăn phù hợp từ khóa'
+                          : 'Chưa có món ăn nào trong ngày giao này'
+                      }
                     >
                       {Boolean(searchKeyword.trim()) && (
                         <Button size="small" onClick={clearSearch}>

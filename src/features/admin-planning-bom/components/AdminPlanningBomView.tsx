@@ -511,7 +511,11 @@ export function AdminPlanningBomView({
                 }}
               >
                 <h2 className="ec-section-title">Bảng nhu cầu nguyên liệu (BOM)</h2>
-                <span className="ec-meta-text">Đã cộng hao hụt theo cấu hình &amp; trừ tồn FEFO</span>
+                <span className="ec-meta-text">
+                  {data.bom_waste_pct != null
+                    ? `Đã cộng ${data.bom_waste_pct}% hao hụt & trừ tồn FEFO`
+                    : 'Đã cộng hao hụt theo cấu hình & trừ tồn FEFO'}
+                </span>
               </div>
               <Table<DeliveryDayPlanMaterial>
                 rowKey="id"
@@ -590,9 +594,18 @@ export function AdminPlanningBomView({
                     </div>
                     <div
                       className="tabular-nums"
-                      style={{ fontSize: 16, fontWeight: 700, color: 'var(--ec-primary)' }}
+                      style={{
+                        fontSize: 16,
+                        fontWeight: 700,
+                        color:
+                          po.estimated_total_vnd == null || po.pricing_status === 'MISSING_PRICE'
+                            ? '#9A5B00'
+                            : 'var(--ec-primary)',
+                      }}
                     >
-                      {formatVnd(po.estimated_total_vnd)}
+                      {po.estimated_total_vnd == null || po.pricing_status === 'MISSING_PRICE'
+                        ? 'Chưa nhập đơn giá'
+                        : formatVnd(po.estimated_total_vnd)}
                     </div>
                   </article>
                 ))}

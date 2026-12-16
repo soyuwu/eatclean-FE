@@ -91,12 +91,18 @@ export function CustomerSupportView() {
                   hàng. Vui lòng đăng nhập để tiếp tục.
                 </p>
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-                  <Link to="/login" state={{ from: '/support' }}>
+                  <Link
+                    to="/login"
+                    state={{ from: `${window.location.pathname}${window.location.search}` }}
+                  >
                     <Button type="primary" size="large">
                       Đăng nhập ngay
                     </Button>
                   </Link>
-                  <Link to="/register" state={{ from: '/support' }}>
+                  <Link
+                    to="/register"
+                    state={{ from: `${window.location.pathname}${window.location.search}` }}
+                  >
                     <Button size="large">Đăng ký tài khoản</Button>
                   </Link>
                 </div>

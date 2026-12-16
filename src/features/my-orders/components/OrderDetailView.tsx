@@ -151,6 +151,10 @@ export function OrderDetailView() {
 
   const handleSubmitReview = async () => {
     if (!reviewTarget) return
+    if (reviewRating < 1) {
+      message.warning('Vui lòng chọn từ 1 đến 5 sao để đánh giá.')
+      return
+    }
     try {
       await submitReviewMutation.mutateAsync({
         order_delivery_id: reviewTarget.id,
@@ -937,7 +941,7 @@ export function OrderDetailView() {
                 <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
                   Mức độ hài lòng của bạn
                 </div>
-                <Rate value={reviewRating} onChange={setReviewRating} />
+                <Rate allowClear={false} value={reviewRating} onChange={setReviewRating} />
               </div>
 
               <div>

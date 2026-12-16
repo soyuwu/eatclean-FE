@@ -88,13 +88,35 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   })
 
   if (!response.ok) {
+    if (response.status === 401 && token) {
+      clearLiveToken()
+    }
     let errorDetails: unknown
     try {
       errorDetails = await response.json()
     } catch {
       errorDetails = undefined
     }
-    throw new ApiError(`API trả về HTTP ${response.status}`, response.status, errorDetails)
+    const rawMsg =
+      errorDetails && typeof errorDetails === 'object' && 'message' in errorDetails
+        ? (errorDetails as { message?: unknown }).message
+        : undefined
+    const joinedMsg = Array.isArray(rawMsg)
+      ? rawMsg.filter((m): m is string => typeof m === 'string').join(', ')
+      : typeof rawMsg === 'string' && rawMsg.trim()
+        ? rawMsg.trim()
+        : ''
+    const resolvedMessage =
+      joinedMsg && joinedMsg.toLowerCase() !== 'unauthorized'
+        ? joinedMsg
+        : response.status === 401
+          ? 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.'
+          : response.status === 403
+            ? 'Bạn không có quyền thực hiện thao tác này.'
+            : response.status === 404
+              ? 'Không tìm thấy dữ liệu yêu cầu.'
+              : joinedMsg || `API trả về HTTP ${response.status}`
+    throw new ApiError(resolvedMessage, response.status, errorDetails)
   }
 
   if (response.status === 204) {

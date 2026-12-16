@@ -16,6 +16,7 @@ import type {
   PurchaseOrderDetail,
   ReceivePoPayload,
   Supplier,
+  UpdatePoPricesPayload,
 } from './types'
 
 const PROCUREMENT_STORAGE_KEY = ADMIN_STORAGE_KEYS.procurement
@@ -78,6 +79,50 @@ export async function approvePurchaseOrder(po_id: string): Promise<PurchaseOrder
   return apiRequest<PurchaseOrderDetail>(`/admin/purchase-orders/${po_id}/approve`, {
     method: 'POST',
   })
+}
+
+export async function updatePurchaseOrderPrices(
+  payload: UpdatePoPricesPayload,
+): Promise<PurchaseOrderDetail> {
+  if (isMockEnabled()) {
+    await mockDelay(220)
+    const data = loadMockData()
+    let updated: PurchaseOrderDetail | null = null
+    data.purchase_orders = data.purchase_orders.map((po) => {
+      if (po.id !== payload.purchase_order_id) return po
+      if (po.status !== 'DRAFT') {
+        throw new Error('Chỉ được cập nhật đơn giá cho đơn mua hàng ở trạng thái Nháp (DRAFT).')
+      }
+      const priceById = new Map(payload.items.map((i) => [i.purchase_order_item_id, i.unit_price]))
+      const nextItems = po.items.map((item) => {
+        const nextPrice = priceById.get(item.id)
+        if (nextPrice === undefined) return item
+        return { ...item, unit_price: Math.round(nextPrice) }
+      })
+      const allPriced = nextItems.every((i) => i.unit_price != null && i.unit_price > 0)
+      const estimatedTotal = allPriced
+        ? Math.round(nextItems.reduce((sum, i) => sum + i.ordered_qty * (i.unit_price ?? 0), 0))
+        : null
+      updated = {
+        ...po,
+        items: nextItems,
+        pricing_status: allPriced ? 'PRICED' : 'MISSING_PRICE',
+        estimated_total_vnd: estimatedTotal,
+      }
+      return updated
+    })
+    if (!updated) throw new Error('Không tìm thấy PO.')
+    saveMockData(data)
+    return updated
+  }
+
+  return apiRequest<PurchaseOrderDetail>(
+    `/admin/purchase-orders/${encodeURIComponent(payload.purchase_order_id)}/prices`,
+    {
+      method: 'PATCH',
+      body: { items: payload.items },
+    },
+  )
 }
 
 export async function sendPurchaseOrderToSupplier(po_id: string): Promise<PurchaseOrderDetail> {

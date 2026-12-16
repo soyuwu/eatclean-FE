@@ -25,6 +25,7 @@ export function useRecordBatchQc(delivery_date: string) {
     mutationFn: (payload: RecordQcPayload) => recordBatchQc(payload),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminProductionKeys.byDate(delivery_date) })
+      void qc.invalidateQueries({ queryKey: ['admin', 'planning'] })
       void qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
     },
   })
@@ -36,6 +37,7 @@ export function useMarkBatchPortioned(delivery_date: string) {
     mutationFn: (batch_id: string) => markBatchPortioned(batch_id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminProductionKeys.byDate(delivery_date) })
+      void qc.invalidateQueries({ queryKey: ['admin', 'planning'] })
       void qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
     },
   })
@@ -70,6 +72,8 @@ export function useCompletePacking(delivery_date: string) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminProductionKeys.byDate(delivery_date) })
       void qc.invalidateQueries({ queryKey: ['admin', 'delivery-dispatch'] })
+      void qc.invalidateQueries({ queryKey: ['admin', 'orders'] })
+      void qc.invalidateQueries({ queryKey: ['my-orders'] })
       void qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
     },
   })

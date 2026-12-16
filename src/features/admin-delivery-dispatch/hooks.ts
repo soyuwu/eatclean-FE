@@ -23,7 +23,9 @@ export function useRetryBookShipment(delivery_date: string) {
     mutationFn: (order_delivery_id: string) => retryBookShipment(order_delivery_id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminDispatchKeys.byDate(delivery_date) })
+      void qc.invalidateQueries({ queryKey: ['admin', 'planning'] })
       void qc.invalidateQueries({ queryKey: ['admin', 'production-packing'] })
+      void qc.invalidateQueries({ queryKey: ['admin', 'orders'] })
       void qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
       void qc.invalidateQueries({ queryKey: ['my-orders'] })
     },

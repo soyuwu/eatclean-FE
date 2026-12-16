@@ -51,6 +51,8 @@ export interface PurchaseOrderDetail {
   shortage_resolution: 'EMERGENCY_PO' | 'SHORTAGE_P6' | null
   parent_po_id?: string | null
   emergency_po_code?: string | null
+  estimated_total_vnd?: number | null
+  pricing_status?: 'PRICED' | 'MISSING_PRICE'
   items: PurchaseOrderItem[]
 }
 
@@ -132,4 +134,12 @@ export interface CreateManualPoPayload {
   unit: string
   ordered_qty: number
   unit_price: number
+}
+
+export interface UpdatePoPricesPayload {
+  purchase_order_id: string
+  items: Array<{
+    purchase_order_item_id: string
+    unit_price: number
+  }>
 }

@@ -6,6 +6,7 @@ import {
   syncAuthUserToAdminCatalog,
   writeUserProfile,
 } from '../../shared/admin/mockSync'
+import { setActiveCartUserId } from '../cart-checkout/cartStore'
 import { apiRequest, isMockEnabled, mockDelay, saveLiveToken, clearLiveToken } from '../../shared/api/client'
 import {
   DEMO_ACCOUNT_PRESETS,
@@ -125,7 +126,14 @@ export async function getCurrentSession(signal?: AbortSignal): Promise<AuthSessi
     await mockDelay(120, signal)
     return getMockSession()
   }
-  return apiRequest<AuthSession | null>('/auth/me', { signal })
+  const session = await apiRequest<AuthSession | null>('/auth/me', { signal })
+  if (!session) {
+    clearLiveToken()
+    setActiveCartUserId(null)
+  } else {
+    setActiveCartUserId(session.user.id)
+  }
+  return session
 }
 
 export async function login(payload: LoginRequest): Promise<AuthSession> {
@@ -155,6 +163,7 @@ export async function login(payload: LoginRequest): Promise<AuthSession> {
     body: payload,
   })
   saveLiveToken(session.access_token)
+  setActiveCartUserId(session.user.id)
   return session
 }
 
@@ -196,6 +205,7 @@ export async function register(payload: RegisterRequest): Promise<AuthSession> {
     body: payload,
   })
   saveLiveToken(session.access_token)
+  setActiveCartUserId(session.user.id)
   return session
 }
 
@@ -224,7 +234,12 @@ export async function logout(): Promise<void> {
     return
   }
 
-  try { await apiRequest<void>('/auth/logout', { method: 'POST' }) } finally { clearLiveToken() }
+  try {
+    await apiRequest<void>('/auth/logout', { method: 'POST' })
+  } finally {
+    clearLiveToken()
+    setActiveCartUserId(null)
+  }
 }
 
 export async function getDeliveryZones(signal?: AbortSignal): Promise<DeliveryZone[]> {

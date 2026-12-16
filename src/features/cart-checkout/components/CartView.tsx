@@ -232,11 +232,7 @@ export function CartView() {
     if (accountQuery.isLoading || addressHydrated) return
     const overview = accountQuery.data
     if (overview) {
-      const matchingZoneAddr = savedDraft?.delivery_zone_id
-        ? overview.addresses.find((a) => a.delivery_zone_id === savedDraft.delivery_zone_id)
-        : undefined
       const defaultAddr =
-        matchingZoneAddr ??
         overview.addresses.find((a) => a.is_default) ??
         overview.addresses[0] ??
         null
@@ -245,20 +241,22 @@ export function CartView() {
         setSelectedAddressId(defaultAddr.id)
         setShipToName(defaultAddr.recipient_name)
         setShipToPhone(defaultAddr.phone)
-        if (!savedDraft?.delivery_zone_id || matchingZoneAddr) {
-          setDeliveryZoneId(defaultAddr.delivery_zone_id)
-          setShipToAddress(defaultAddr.address_line)
-        }
+        setDeliveryZoneId(defaultAddr.delivery_zone_id)
+        setShipToAddress(defaultAddr.address_line)
       } else {
         setShipToName(overview.user.full_name)
         setShipToPhone(overview.user.phone ?? '')
       }
     }
     setAddressHydrated(true)
-  }, [accountQuery.isLoading, accountQuery.data, addressHydrated, savedDraft?.delivery_zone_id])
+  }, [accountQuery.isLoading, accountQuery.data, addressHydrated])
 
   useEffect(() => {
-    if (!deliveryZoneId && zones.length > 0 && addressHydrated) {
+    if (
+      zones.length > 0 &&
+      addressHydrated &&
+      (!deliveryZoneId || !zones.some((z) => z.id === deliveryZoneId))
+    ) {
       const firstActive = zones.find((z) => z.is_active) ?? zones[0]
       setDeliveryZoneId(firstActive.id)
     }
@@ -337,6 +335,9 @@ export function CartView() {
     }
     if (!shipToName.trim() || !shipToPhone.trim() || !shipToAddress.trim()) {
       return 'Vui lòng điền đủ tên, SĐT và địa chỉ nhận hàng'
+    }
+    if (!/^0\d{9,10}$/.test(shipToPhone.trim().replace(/\s+/g, ''))) {
+      return 'Số điện thoại nhận hàng chưa đúng định dạng (10–11 chữ số, bắt đầu bằng 0)'
     }
     return null
   }, [
