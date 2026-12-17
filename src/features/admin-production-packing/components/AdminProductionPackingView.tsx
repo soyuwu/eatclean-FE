@@ -16,7 +16,7 @@ import {
 import type { ColumnsType } from 'antd/es/table'
 import { useAdminContext } from '../../../shared/admin/AdminContext'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
-import { formatDateVn, formatKcal, formatMacroSummary, formatQty } from '../../../shared/utils/format'
+import { formatDateVn, formatKcal, formatMacroSummary, formatQty, formatShortCode } from '../../../shared/utils/format'
 import { findUnreadyQcItems } from '../api'
 import {
   useCompletePacking,
@@ -211,7 +211,7 @@ export function AdminProductionPackingView({
             </div>
             <div>
               <strong>Số lượng:</strong> 1 hộp (1 suất) · Túi{' '}
-              <strong className="tabular-nums">{packing.delivery_code}</strong>
+              <strong className="tabular-nums">{formatShortCode(packing.delivery_code)}</strong>
             </div>
             <div style={{ color: 'var(--ec-danger)', fontSize: 13 }}>
               Hệ thống sẽ tự động mở hồ sơ hỗ trợ thiếu hộp (SHORTAGE) để CSKH liên hệ hoàn tiền
@@ -228,7 +228,7 @@ export function AdminProductionPackingView({
     } else {
       modal.confirm({
         title: 'Hủy đánh dấu báo thiếu hộp?',
-        content: `Bỏ đánh dấu thiếu hộp cho món "${item.dish_name}" (1 suất) trong túi ${packing.delivery_code} và tự động thu hồi hồ sơ thiếu hộp (SHORTAGE) đang mở?`,
+        content: `Bỏ đánh dấu thiếu hộp cho món "${item.dish_name}" (1 suất) trong túi ${formatShortCode(packing.delivery_code)} và tự động thu hồi hồ sơ thiếu hộp (SHORTAGE) đang mở?`,
         okText: 'Đồng ý',
         cancelText: 'Giữ nguyên',
         onOk: () =>
@@ -244,7 +244,7 @@ export function AdminProductionPackingView({
         cold_storage_slot_id: selectedSlotId,
       })
       message.success(
-        `Đã xác nhận hoàn tất đóng gói và xếp kho lạnh cho ${activePacking.delivery_code}.`,
+        `Đã xác nhận hoàn tất đóng gói và xếp kho lạnh cho ${formatShortCode(activePacking.delivery_code)}.`,
       )
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không thể hoàn tất đóng gói')
@@ -287,7 +287,7 @@ export function AdminProductionPackingView({
                 ? r.material_lots
                     .map(
                       (l) =>
-                        `${l.lot_code} (${formatQty(l.used_qty)}${l.unit}${l.expiry_date ? ` · HSD ${formatDateVn(l.expiry_date)}` : ''})`,
+                        `${formatShortCode(l.lot_code)} (${formatQty(l.used_qty)}${l.unit}${l.expiry_date ? ` · HSD ${formatDateVn(l.expiry_date)}` : ''})`,
                     )
                     .join(', ')
                 : 'Chưa xuất lô nguyên liệu'}
@@ -310,7 +310,8 @@ export function AdminProductionPackingView({
                 {r.customer_notes.map((n, idx) => (
                   <div key={`${n.order_code}-${n.meal_slot}-${idx}`}>
                     <strong>
-                      Lưu ý khách ({n.order_code} · {n.ship_to_name} · {MEAL_SLOT_LABEL[n.meal_slot]}):
+                      Lưu ý khách ({formatShortCode(n.order_code)} · {n.ship_to_name} ·{' '}
+                      {MEAL_SLOT_LABEL[n.meal_slot]}):
                     </strong>{' '}
                     “{n.note}”
                   </div>
@@ -652,7 +653,9 @@ export function AdminProductionPackingView({
                           onClick={() => setSelectedPackingId(p.id)}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                            <strong className="tabular-nums">{p.delivery_code}</strong>
+                            <strong className="tabular-nums" title={p.delivery_code}>
+                              {formatShortCode(p.delivery_code)}
+                            </strong>
                             <StatusChip status={p.delivery_status} />
                           </div>
                           <div style={{ fontSize: 13, fontWeight: 600 }}>
@@ -701,7 +704,8 @@ export function AdminProductionPackingView({
                         >
                           <div>
                             <h2 className="ec-section-title tabular-nums">
-                              Túi {activePacking.delivery_code} (Ngày {activePacking.day_sequence}/5)
+                              Túi {formatShortCode(activePacking.delivery_code)} (Ngày{' '}
+                              {activePacking.day_sequence}/5)
                             </h2>
                             <div className="ec-meta-text">
                               {activePacking.ship_to_name} · {activePacking.ship_to_phone} ·{' '}
@@ -1102,7 +1106,7 @@ export function AdminProductionPackingView({
               }}
             >
               Đã chặn in {blockedA6Packings.length} túi chưa có mã vận đơn:{' '}
-              {blockedA6Packings.map((p) => p.delivery_code).join(', ')}.
+              {blockedA6Packings.map((p) => formatShortCode(p.delivery_code)).join(', ')}.
             </div>
           )}
 
@@ -1123,7 +1127,8 @@ export function AdminProductionPackingView({
                 <span className="tabular-nums">Vận đơn: {p.tracking_code}</span>
               </div>
               <div className="ec-meta-text tabular-nums">
-                QR Mã lần giao: <strong>{p.delivery_code}</strong> · Khu vực: {p.zone_name}
+                QR Mã lần giao: <strong>{formatShortCode(p.delivery_code)}</strong> · Khu vực:{' '}
+                {p.zone_name}
               </div>
               <div style={{ fontSize: 13 }}>
                 <strong>{p.ship_to_name}</strong> ({p.ship_to_phone}) — {p.ship_to_address}

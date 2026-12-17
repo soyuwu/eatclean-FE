@@ -14,7 +14,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { maskBankAccountNo, useAdminContext } from '../../../shared/admin/AdminContext'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import type { StatusTone } from '../../../shared/ui'
-import { formatDateTimeVn, formatVnd } from '../../../shared/utils/format'
+import { formatDateTimeVn, formatShortCode, formatVnd } from '../../../shared/utils/format'
 import { VIETNAM_BANKS } from '../../customer-support/mock'
 import {
   useAdminRefunds,
@@ -120,11 +120,11 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
       key: 'info',
       render: (_, r) => (
         <div>
-          <div style={{ fontWeight: 700 }} className="tabular-nums">
-            {r.refund_code} · {r.customer_name}
+          <div style={{ fontWeight: 700 }} className="tabular-nums" title={r.refund_code}>
+            {formatShortCode(r.refund_code)} · {r.customer_name}
           </div>
           <div className="ec-meta-text tabular-nums">
-            {CASE_LABEL[r.case_type] ?? r.case_type} · {r.order_code}
+            {CASE_LABEL[r.case_type] ?? r.case_type} · {formatShortCode(r.order_code)}
           </div>
         </div>
       ),
@@ -177,7 +177,7 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
     if (!selectedRefund) return
     try {
       await approveMutation.mutateAsync(selectedRefund.id)
-      message.success(`Đã duyệt ${selectedRefund.refund_code} — chuyển sang đang chuyển khoản.`)
+      message.success(`Đã duyệt ${formatShortCode(selectedRefund.refund_code)} — chuyển sang đang chuyển khoản.`)
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không thể duyệt hoàn tiền')
     }
@@ -187,7 +187,7 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
     if (!selectedRefund) return
     try {
       await retryMutation.mutateAsync(selectedRefund.id)
-      message.success(`Đã gửi lại lệnh chi hoàn cho ${selectedRefund.refund_code}.`)
+      message.success(`Đã gửi lại lệnh chi hoàn cho ${formatShortCode(selectedRefund.refund_code)}.`)
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không thể gửi lại lệnh chi hoàn')
     }
@@ -197,7 +197,7 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
     if (!selectedRefund) return
     try {
       await rejectMutation.mutateAsync({ refund_id: selectedRefund.id, reason: rejectReason })
-      message.success(`Đã từ chối và hủy yêu cầu ${selectedRefund.refund_code}.`)
+      message.success(`Đã từ chối và hủy yêu cầu ${formatShortCode(selectedRefund.refund_code)}.`)
       setRejectReason('')
       setRejectModalOpen(false)
     } catch (err) {
@@ -209,7 +209,7 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
     if (!selectedRefund) return
     try {
       await reconcileMutation.mutateAsync(selectedRefund.id)
-      message.success(`Đã xác nhận chuyển khoản hoàn tất cho ${selectedRefund.refund_code}.`)
+      message.success(`Đã xác nhận chuyển khoản hoàn tất cho ${formatShortCode(selectedRefund.refund_code)}.`)
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không thể xác nhận chuyển khoản')
     }
@@ -236,7 +236,7 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
         refund_account_no: editAccountNo.trim(),
         refund_account_name: editAccountName.trim().toUpperCase(),
       })
-      message.success(`Đã cập nhật tài khoản nhận hoàn cho ${selectedRefund.refund_code}.`)
+      message.success(`Đã cập nhật tài khoản nhận hoàn cho ${formatShortCode(selectedRefund.refund_code)}.`)
       setBankModalOpen(false)
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không thể cập nhật tài khoản')
@@ -362,10 +362,13 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
                 }}
               >
                 <div>
-                  <h2 className="ec-section-title tabular-nums">{selectedRefund.refund_code}</h2>
+                  <h2 className="ec-section-title tabular-nums" title={selectedRefund.refund_code}>
+                    {formatShortCode(selectedRefund.refund_code)}
+                  </h2>
                   <div className="ec-meta-text tabular-nums">
                     {CASE_LABEL[selectedRefund.case_type] ?? selectedRefund.case_type} · Đơn{' '}
-                    {selectedRefund.order_code} · Hồ sơ {selectedRefund.case_code}
+                    {formatShortCode(selectedRefund.order_code)} · Hồ sơ{' '}
+                    {formatShortCode(selectedRefund.case_code)}
                   </div>
                 </div>
                 <StatusChip
@@ -602,7 +605,7 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
       </div>
 
       <Modal
-        title={`Từ chối yêu cầu ${selectedRefund?.refund_code ?? ''}`}
+        title={`Từ chối yêu cầu ${formatShortCode(selectedRefund?.refund_code)}`}
         open={rejectModalOpen}
         onCancel={() => setRejectModalOpen(false)}
         onOk={() => void handleReject()}
@@ -625,7 +628,7 @@ export function AdminRefundApprovalView({ searchKeyword = '' }: AdminRefundAppro
       </Modal>
 
       <Modal
-        title={`Cập nhật tài khoản nhận hoàn · ${selectedRefund?.refund_code ?? ''}`}
+        title={`Cập nhật tài khoản nhận hoàn · ${formatShortCode(selectedRefund?.refund_code)}`}
         open={bankModalOpen}
         onCancel={() => setBankModalOpen(false)}
         onOk={() => void handleSaveRefundBank()}

@@ -57,3 +57,20 @@ export function formatQty(qty: number, maxDecimals = 3): string {
   const rounded = Number(qty.toFixed(maxDecimals))
   return String(Object.is(rounded, -0) ? 0 : rounded)
 }
+
+/**
+ * Shorten backend UUID-based codes (e.g. EC-<uuid>-1 -> EC-F1EF00CB-1) for cleaner UI display
+ * while preserving short human-readable codes (e.g. EC-261128-0042).
+ */
+export function formatShortCode(code: string | null | undefined): string {
+  if (!code) return ''
+  const trimmed = code.trim()
+  const uuidMatch = trimmed.match(
+    /^(.*?)([0-9a-fA-F]{8})-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12,}(.*)$/,
+  )
+  if (uuidMatch) {
+    const [, prefix, shortHex, suffix] = uuidMatch
+    return `${prefix}${shortHex.toUpperCase()}${suffix}`
+  }
+  return trimmed
+}

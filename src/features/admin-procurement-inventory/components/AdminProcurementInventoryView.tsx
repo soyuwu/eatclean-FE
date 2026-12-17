@@ -18,7 +18,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { useAdminContext } from '../../../shared/admin/AdminContext'
 import { isMockEnabled } from '../../../shared/api/client'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
-import { formatDateTimeVn, formatDateVn, formatQty, formatVnd } from '../../../shared/utils/format'
+import { formatDateTimeVn, formatDateVn, formatQty, formatShortCode, formatVnd } from '../../../shared/utils/format'
 import { useProductionPacking } from '../../admin-production-packing/hooks'
 import { toIsoDate } from '../../meal-catalog/schedule'
 import {
@@ -279,7 +279,7 @@ export function AdminProcurementInventoryView({
         purchase_order_id: po.id,
         items: itemsToUpdate,
       })
-      message.success(`Đã lưu đơn giá cho đơn mua hàng ${po.po_code}.`)
+      message.success(`Đã lưu đơn giá cho đơn mua hàng ${formatShortCode(po.po_code)}.`)
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không thể cập nhật đơn giá PO')
     }
@@ -288,7 +288,7 @@ export function AdminProcurementInventoryView({
   const handleApprovePo = async (po: PurchaseOrderDetail) => {
     try {
       await approvePoMutation.mutateAsync(po.id)
-      message.success(`Quản trị viên đã phê duyệt đơn mua hàng ${po.po_code}.`)
+      message.success(`Quản trị viên đã phê duyệt đơn mua hàng ${formatShortCode(po.po_code)}.`)
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không thể phê duyệt PO')
     }
@@ -297,7 +297,9 @@ export function AdminProcurementInventoryView({
   const handleSendPo = async (po: PurchaseOrderDetail) => {
     try {
       await sendPoMutation.mutateAsync(po.id)
-      message.success(`Kho đã xuất PDF và gửi ${po.po_code} tới ${po.supplier_email ?? 'NCC'}.`)
+      message.success(
+        `Kho đã xuất PDF và gửi ${formatShortCode(po.po_code)} tới ${po.supplier_email ?? 'NCC'}.`,
+      )
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không thể gửi PO tới nhà cung cấp')
     }
@@ -311,11 +313,11 @@ export function AdminProcurementInventoryView({
       await resolveShortageMutation.mutateAsync({ po_id: po.id, strategy })
       if (strategy === 'EMERGENCY_PO') {
         message.success(
-          `Đã tạo đơn mua bù khẩn ${po.po_code}-BU. Khi đơn bù nhập đủ kho, ${po.po_code} sẽ tự động chuyển "Đóng – nhận thiếu".`,
+          `Đã tạo đơn mua bù khẩn ${formatShortCode(po.po_code)}-BU. Khi đơn bù nhập đủ kho, ${formatShortCode(po.po_code)} sẽ tự động chuyển "Đóng – nhận thiếu".`,
         )
       } else {
         message.info(
-          `Đã báo bếp ghi nhận thiếu hàng, mở hoàn tiền và đóng ${po.po_code} (Đóng – nhận thiếu).`,
+          `Đã báo bếp ghi nhận thiếu hàng, mở hoàn tiền và đóng ${formatShortCode(po.po_code)} (Đóng – nhận thiếu).`,
         )
       }
     } catch (err) {
@@ -326,7 +328,9 @@ export function AdminProcurementInventoryView({
   const handleCloseShortPo = async (po: PurchaseOrderDetail) => {
     try {
       await closeShortPoMutation.mutateAsync(po.id)
-      message.success(`Đã chuyển đơn ${po.po_code} sang trạng thái "Đóng – nhận thiếu".`)
+      message.success(
+        `Đã chuyển đơn ${formatShortCode(po.po_code)} sang trạng thái "Đóng – nhận thiếu".`,
+      )
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không thể đóng PO nhận thiếu')
     }
@@ -335,7 +339,7 @@ export function AdminProcurementInventoryView({
   const handleCreateManualPo = async (values: CreateManualPoPayload) => {
     try {
       const created = await createManualPoMutation.mutateAsync(values)
-      message.success(`Đã tạo đơn mua hàng thủ công ${created.po_code}.`)
+      message.success(`Đã tạo đơn mua hàng thủ công ${formatShortCode(created.po_code)}.`)
       setCreatePoModalOpen(false)
       manualPoForm.resetFields()
       setStatusFilter('ALL')
@@ -360,8 +364,8 @@ export function AdminProcurementInventoryView({
       })
       message.success(
         isPartial
-          ? `Đã ghi nhận nhập một phần cho ${activePo.po_code}.`
-          : `Đã hoàn tất nhập kho theo lô cho ${activePo.po_code}.`,
+          ? `Đã ghi nhận nhập một phần cho ${formatShortCode(activePo.po_code)}.`
+          : `Đã hoàn tất nhập kho theo lô cho ${formatShortCode(activePo.po_code)}.`,
       )
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Lỗi nhập kho')
@@ -377,7 +381,9 @@ export function AdminProcurementInventoryView({
         qty: issueQty,
         delivery_date: deliveryDate,
       })
-      message.success(`Đã xuất ${issueQty} ${issueLot.unit} từ lô ${issueLot.lot_code} cho bếp.`)
+      message.success(
+        `Đã xuất ${issueQty} ${issueLot.unit} từ lô ${formatShortCode(issueLot.lot_code)} cho bếp.`,
+      )
       setIssueLot(null)
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không thể xuất kho')
@@ -470,7 +476,9 @@ export function AdminProcurementInventoryView({
       render: (_, r) => (
         <div>
           <div style={{ fontWeight: 700 }}>{r.ingredient_name}</div>
-          <div className="ec-meta-text tabular-nums">{r.lot_code}</div>
+          <div className="ec-meta-text tabular-nums" title={r.lot_code}>
+            {formatShortCode(r.lot_code)}
+          </div>
         </div>
       ),
     },
@@ -607,7 +615,9 @@ export function AdminProcurementInventoryView({
       render: (_, r) => (
         <span>
           <strong>{r.ingredient_name}</strong>{' '}
-          <span className="ec-meta-text tabular-nums">({r.lot_code})</span>
+          <span className="ec-meta-text tabular-nums" title={r.lot_code}>
+            ({formatShortCode(r.lot_code)})
+          </span>
         </span>
       ),
     },
@@ -848,7 +858,9 @@ export function AdminProcurementInventoryView({
                                 gap: 8,
                               }}
                             >
-                              <strong className="tabular-nums">{po.po_code}</strong>
+                              <strong className="tabular-nums" title={po.po_code}>
+                                {formatShortCode(po.po_code)}
+                              </strong>
                               <StatusChip status={po.status} />
                             </div>
                             <div style={{ fontSize: 13, fontWeight: 600 }}>{po.supplier_name}</div>
@@ -892,7 +904,9 @@ export function AdminProcurementInventoryView({
                       >
                         <div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <h2 className="ec-section-title tabular-nums">{activePo.po_code}</h2>
+                            <h2 className="ec-section-title tabular-nums" title={activePo.po_code}>
+                              {formatShortCode(activePo.po_code)}
+                            </h2>
                             <StatusChip status={activePo.status} />
                             <StatusChip label={PO_TYPE_LABEL[activePo.po_type]} tone="neutral" />
                           </div>
@@ -1298,7 +1312,7 @@ export function AdminProcurementInventoryView({
                           }}
                         >
                           {activePo.shortage_resolution === 'EMERGENCY_PO'
-                            ? `PO gốc đã tự động đóng (nhận thiếu) vì PO bù ${activePo.emergency_po_code ?? `${activePo.po_code}-BU`} đã nhập đủ kho.`
+                            ? `PO gốc đã tự động đóng (nhận thiếu) vì PO bù ${formatShortCode(activePo.emergency_po_code ?? `${activePo.po_code}-BU`)} đã nhập đủ kho.`
                             : 'PO đã đóng – nhận thiếu (đã báo bếp & chuyển hoàn tiền phần hụt).'}
                         </div>
                       )}
@@ -1547,7 +1561,7 @@ export function AdminProcurementInventoryView({
 
       {/* PO PDF Preview Modal */}
       <Modal
-        title={`Phiếu đơn mua hàng (PDF) · ${pdfPreviewPo?.po_code ?? ''}`}
+        title={`Phiếu đơn mua hàng (PDF) · ${formatShortCode(pdfPreviewPo?.po_code)}`}
         open={Boolean(pdfPreviewPo)}
         onCancel={() => setPdfPreviewPo(null)}
         width={620}
@@ -1585,7 +1599,7 @@ export function AdminProcurementInventoryView({
                   EATCLEAN CENTRAL KITCHEN · ĐƠN MUA HÀNG
                 </div>
                 <div className="ec-meta-text tabular-nums">
-                  Mã PO: <strong>{pdfPreviewPo.po_code}</strong> · Loại:{' '}
+                  Mã PO: <strong>{formatShortCode(pdfPreviewPo.po_code)}</strong> · Loại:{' '}
                   {PO_TYPE_LABEL[pdfPreviewPo.po_type]}
                 </div>
               </div>
@@ -1655,7 +1669,7 @@ export function AdminProcurementInventoryView({
 
       {/* Issue FEFO Modal */}
       <Modal
-        title={`Xuất kho FEFO cho bếp · ${issueLot?.lot_code ?? ''}`}
+        title={`Xuất kho FEFO cho bếp · ${formatShortCode(issueLot?.lot_code)}`}
         open={Boolean(issueLot)}
         onCancel={() => setIssueLot(null)}
         onOk={() => void handleIssueFefo()}
@@ -1721,7 +1735,7 @@ export function AdminProcurementInventoryView({
 
       {/* Discard Lot Modal */}
       <Modal
-        title={`Ghi nhận hủy lô · ${discardLot?.lot_code ?? ''}`}
+        title={`Ghi nhận hủy lô · ${formatShortCode(discardLot?.lot_code)}`}
         open={Boolean(discardLot)}
         onCancel={() => setDiscardLot(null)}
         onOk={() => void handleDiscard()}

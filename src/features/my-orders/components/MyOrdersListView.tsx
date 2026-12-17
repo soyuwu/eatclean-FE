@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Button, Progress, Skeleton } from 'antd'
 import { Link, useNavigate } from 'react-router'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
-import { formatDateVn, formatVnd } from '../../../shared/utils/format'
+import { formatDateVn, formatShortCode, formatVnd } from '../../../shared/utils/format'
 import { useAuthSession } from '../../auth-account'
 import { findNextUnlockedStartDate } from '../../cart-checkout/api'
 import {
@@ -185,8 +185,12 @@ export function MyOrdersListView() {
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span className="tabular-nums" style={{ fontSize: 15, fontWeight: 700 }}>
-                      {item.order.order_code}
+                    <span
+                      className="tabular-nums"
+                      style={{ fontSize: 15, fontWeight: 700 }}
+                      title={item.order.order_code}
+                    >
+                      {formatShortCode(item.order.order_code)}
                     </span>
                     <StatusChip status={item.order.status} />
                     {canEditDatesToday && (
