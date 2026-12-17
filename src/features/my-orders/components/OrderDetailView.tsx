@@ -14,7 +14,7 @@ import dayjs from 'dayjs'
 import { Link, useNavigate, useParams } from 'react-router'
 import { isDeliveryDatePlanLocked } from '../../../shared/admin/mockSync'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
-import { formatDateVn, formatKcal, formatVnd } from '../../../shared/utils/format'
+import { formatDateVn, formatKcal, formatShortCode, formatVnd } from '../../../shared/utils/format'
 import { useAuthSession } from '../../auth-account'
 import { findNextUnlockedStartDate } from '../../cart-checkout/api'
 import { useSubmitRefundAccount, useSupportCases } from '../../customer-support/hooks'
@@ -369,7 +369,9 @@ export function OrderDetailView() {
                   </div>
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                      <h1 className="ec-page-title tabular-nums">Đơn {detail.order.order_code}</h1>
+                      <h1 className="ec-page-title tabular-nums" title={detail.order.order_code}>
+                        Đơn {formatShortCode(detail.order.order_code)}
+                      </h1>
                       <StatusChip status={detail.order.status} />
                     </div>
                     <div className="ec-meta-text" style={{ marginTop: 4, fontSize: 13 }}>
@@ -558,7 +560,9 @@ export function OrderDetailView() {
                             }}
                           >
                             <StatusChip status={del.status} />
-                            <span className="ec-meta-text tabular-nums">{del.delivery_code}</span>
+                            <span className="ec-meta-text tabular-nums" title={del.delivery_code}>
+                              {formatShortCode(del.delivery_code)}
+                            </span>
                           </div>
 
                           {del.shipment && (
@@ -961,7 +965,7 @@ export function OrderDetailView() {
 
           {/* Cancel Order Modal (with refund bank account) */}
           <Modal
-            title={`Xác nhận hủy đơn ${detail.order.order_code}`}
+            title={`Xác nhận hủy đơn ${formatShortCode(detail.order.order_code)}`}
             open={cancelModalOpen}
             onCancel={() => setCancelModalOpen(false)}
             onOk={() => void handleConfirmCancelOrder()}
@@ -1034,7 +1038,7 @@ export function OrderDetailView() {
           <Modal
             title={
               refundBankTarget
-                ? `Cập nhật tài khoản nhận hoàn · ${refundBankTarget.case_code}`
+                ? `Cập nhật tài khoản nhận hoàn · ${formatShortCode(refundBankTarget.case_code)}`
                 : 'Cập nhật tài khoản nhận hoàn'
             }
             open={Boolean(refundBankTarget)}
@@ -1047,7 +1051,7 @@ export function OrderDetailView() {
             {refundBankTarget && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 8 }}>
                 <div className="ec-meta-text">
-                  Đơn <strong>{refundBankTarget.order_code}</strong> · Số tiền hoàn:{' '}
+                  Đơn <strong>{formatShortCode(refundBankTarget.order_code)}</strong> · Số tiền hoàn:{' '}
                   <strong className="tabular-nums" style={{ color: 'var(--ec-primary)' }}>
                     {formatVnd(refundBankTarget.estimated_refund_amount)}
                   </strong>
@@ -1097,7 +1101,9 @@ export function OrderDetailView() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 8 }}>
                 <div className="ec-summary-row">
                   <span className="ec-meta-text">Mã lần giao</span>
-                  <strong className="tabular-nums">{trackingTarget.delivery_code}</strong>
+                  <strong className="tabular-nums">
+                    {formatShortCode(trackingTarget.delivery_code)}
+                  </strong>
                 </div>
                 <div className="ec-summary-row">
                   <span className="ec-meta-text">Đơn vị vận chuyển</span>

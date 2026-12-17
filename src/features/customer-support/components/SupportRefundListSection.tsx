@@ -3,6 +3,7 @@ import { App as AntdApp, Button, Empty, Input, Modal, Select, Skeleton } from 'a
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import {
   formatDateTimeVn,
+  formatShortCode,
   formatVnd,
   maskAccountNumber,
 } from '../../../shared/utils/format'
@@ -107,8 +108,8 @@ export function SupportRefundListSection({ targetDeliveryId }: SupportRefundList
       const hasPending = updated.refunds.some((r) => r.status === 'PENDING')
       message.success(
         hasPending
-          ? `Đã lưu tài khoản nhận hoàn cho đơn ${targetCase.order_code}! Lệnh hoàn tiền đã chuyển Quản trị viên duyệt chi.`
-          : `Đã lưu tài khoản nhận hoàn cho đơn ${targetCase.order_code}! Đang chờ CSKH xác minh nguyên nhân.`,
+          ? `Đã lưu tài khoản nhận hoàn cho đơn ${formatShortCode(targetCase.order_code)}! Lệnh hoàn tiền đã chuyển Quản trị viên duyệt chi.`
+          : `Đã lưu tài khoản nhận hoàn cho đơn ${formatShortCode(targetCase.order_code)}! Đang chờ CSKH xác minh nguyên nhân.`,
       )
       setAccountNo('')
       setAccountName('')
@@ -207,7 +208,9 @@ export function SupportRefundListSection({ targetDeliveryId }: SupportRefundList
                       <span style={{ fontSize: 15, fontWeight: 700 }}>
                         {CASE_TYPE_LABEL[item.case_type]}
                       </span>
-                      <span className="ec-meta-text tabular-nums">{item.case_code}</span>
+                      <span className="ec-meta-text tabular-nums" title={item.case_code}>
+                        {formatShortCode(item.case_code)}
+                      </span>
                     </div>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       <StatusChip status={item.status} />
@@ -216,8 +219,8 @@ export function SupportRefundListSection({ targetDeliveryId }: SupportRefundList
                   </div>
 
                   <div className="ec-meta-text tabular-nums">
-                    Đơn <strong>{item.order_code}</strong>
-                    {item.delivery_code ? ` · Lần giao ${item.delivery_code}` : ''} · Tạo lúc{' '}
+                    Đơn <strong title={item.order_code}>{formatShortCode(item.order_code)}</strong>
+                    {item.delivery_code ? ` · Lần giao ${formatShortCode(item.delivery_code)}` : ''} · Tạo lúc{' '}
                     {formatDateTimeVn(item.created_at)}
                   </div>
 
@@ -319,10 +322,10 @@ export function SupportRefundListSection({ targetDeliveryId }: SupportRefundList
                     >
                       <div style={{ fontSize: 13.5, fontWeight: 700, color: '#9A5B00' }}>
                         {latestRefund?.status === 'FAILED'
-                          ? `Cập nhật lại tài khoản nhận hoàn cho đơn ${item.order_code}`
+                          ? `Cập nhật lại tài khoản nhận hoàn cho đơn ${formatShortCode(item.order_code)}`
                           : isPendingDeliveryFaultCheck
-                            ? `Nhập trước tài khoản nhận hoàn cho đơn ${item.order_code}`
-                          : `Nhập tài khoản nhận hoàn ${formatVnd(item.estimated_refund_amount)} cho đơn ${item.order_code}`}
+                            ? `Nhập trước tài khoản nhận hoàn cho đơn ${formatShortCode(item.order_code)}`
+                          : `Nhập tài khoản nhận hoàn ${formatVnd(item.estimated_refund_amount)} cho đơn ${formatShortCode(item.order_code)}`}
                       </div>
                       {latestRefund?.status === 'FAILED' && latestRefund.failure_reason && (
                         <div style={{ fontSize: 12.5, color: 'var(--ec-danger)' }}>
@@ -371,7 +374,9 @@ export function SupportRefundListSection({ targetDeliveryId }: SupportRefundList
                         <span className="ec-refund-dot is-done" />
                         <span>
                           Đã tạo mã hoàn tiền{' '}
-                          <strong className="tabular-nums">{latestRefund.refund_code}</strong>
+                          <strong className="tabular-nums" title={latestRefund.refund_code}>
+                            {formatShortCode(latestRefund.refund_code)}
+                          </strong>
                         </span>
                       </div>
                       <div className="ec-refund-step">
@@ -466,11 +471,11 @@ export function SupportRefundListSection({ targetDeliveryId }: SupportRefundList
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 8 }}>
               <div className="ec-summary-row">
                 <span className="ec-meta-text">Mã hoàn tiền</span>
-                <strong className="tabular-nums">{receiptModal.refund.refund_code}</strong>
+                <strong className="tabular-nums">{formatShortCode(receiptModal.refund.refund_code)}</strong>
               </div>
               <div className="ec-summary-row">
                 <span className="ec-meta-text">Mã đơn hàng</span>
-                <strong className="tabular-nums">{receiptModal.supportCase.order_code}</strong>
+                <strong className="tabular-nums">{formatShortCode(receiptModal.supportCase.order_code)}</strong>
               </div>
               <div className="ec-summary-row">
                 <span className="ec-meta-text">Số tiền đã chi</span>

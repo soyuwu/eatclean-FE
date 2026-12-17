@@ -3,7 +3,7 @@ import type { ChangeEvent } from 'react'
 import { App as AntdApp, Button, Checkbox, Input, Select, Skeleton } from 'antd'
 import { DEMO_CUSTOMER_USER_ID } from '../../../shared/admin/mockSync'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
-import { formatDateVn, formatVnd } from '../../../shared/utils/format'
+import { formatDateVn, formatShortCode, formatVnd } from '../../../shared/utils/format'
 import { useAuthSession } from '../../auth-account'
 import {
   useBankOptions,
@@ -194,7 +194,7 @@ export function ComplaintFormSection({
         refund_account_name: accountName,
         items: selectedItems,
       })
-      message.success(`Đã gửi khiếu nại ${created.case_code} thành công!`)
+      message.success(`Đã gửi khiếu nại ${formatShortCode(created.case_code)} thành công!`)
       setDescription('')
       setImagePreviewUrl('')
       onSubmittedSuccess()
@@ -259,7 +259,7 @@ export function ComplaintFormSection({
               onChange={(val: string) => setSelectedDeliveryCode(val)}
               options={deliveries.map((d) => ({
                 value: d.delivery_code,
-                label: `${d.delivery_code} · Giao ${formatDateVn(d.delivery_date)} (${
+                label: `${formatShortCode(d.delivery_code)} · Giao ${formatDateVn(d.delivery_date)} (${
                   d.days_remaining > 0 ? `Còn ${d.days_remaining} ngày` : 'Hết hạn 5 ngày'
                 })`,
               }))}

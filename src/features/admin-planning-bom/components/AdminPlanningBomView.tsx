@@ -4,7 +4,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { Link } from 'react-router'
 import { useAdminContext } from '../../../shared/admin/AdminContext'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
-import { formatDateTimeVn, formatDateVn, formatQty, formatVnd } from '../../../shared/utils/format'
+import { formatDateTimeVn, formatDateVn, formatQty, formatShortCode, formatVnd } from '../../../shared/utils/format'
 import { isWeekend, parseIsoDate, toIsoDate } from '../../meal-catalog/schedule'
 import { usePlanningByDate, useRunManualCutoff } from '../hooks'
 import type { DeliveryDayPlanMaterial, PlannedProductionBatch } from '../types'
@@ -584,7 +584,9 @@ export function AdminPlanningBomView({
                         alignItems: 'center',
                       }}
                     >
-                      <strong className="tabular-nums">{po.po_code}</strong>
+                      <strong className="tabular-nums" title={po.po_code}>
+                        {formatShortCode(po.po_code)}
+                      </strong>
                       <StatusChip status={po.status} />
                     </div>
                     <div style={{ fontSize: 14, fontWeight: 600 }}>{po.supplier_name}</div>

@@ -14,7 +14,7 @@ import {
 } from 'antd'
 import { maskBankAccountNo, useAdminContext } from '../../../shared/admin/AdminContext'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
-import { formatDateTimeVn, formatVnd } from '../../../shared/utils/format'
+import { formatDateTimeVn, formatShortCode, formatVnd } from '../../../shared/utils/format'
 import { VIETNAM_BANKS } from '../../customer-support/mock'
 import {
   useAdminConsultations,
@@ -190,7 +190,9 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
         refund_account_no: caseAccountNo.trim(),
         refund_account_name: caseAccountName.trim().toUpperCase(),
       })
-      message.success(`Đã cập nhật tài khoản nhận hoàn cho hồ sơ ${activeCase.case_code}.`)
+      message.success(
+        `Đã cập nhật tài khoản nhận hoàn cho hồ sơ ${formatShortCode(activeCase.case_code)}.`,
+      )
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không thể cập nhật tài khoản nhận hoàn')
     }
@@ -230,12 +232,16 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
       })
       if (decision === 'ACCEPT_REFUND') {
         message.success(
-          `Đã chấp nhận ${activeCase.case_code} và tạo lệnh hoàn tiền chờ Quản trị viên duyệt.`,
+          `Đã chấp nhận ${formatShortCode(activeCase.case_code)} và tạo lệnh hoàn tiền chờ Quản trị viên duyệt.`,
         )
       } else if (decision === 'RESOLVE_NO_REFUND') {
-        message.success(`Đã đóng hồ sơ ${activeCase.case_code} (không phát sinh hoàn tiền).`)
+        message.success(
+          `Đã đóng hồ sơ ${formatShortCode(activeCase.case_code)} (không phát sinh hoàn tiền).`,
+        )
       } else {
-        message.info(`Đã từ chối khiếu nại ${activeCase.case_code} và gửi lý do tới khách hàng.`)
+        message.info(
+          `Đã từ chối khiếu nại ${formatShortCode(activeCase.case_code)} và gửi lý do tới khách hàng.`,
+        )
         setRejectModalOpen(false)
         setRejectReason('')
       }
@@ -384,7 +390,9 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
                                 gap: 8,
                               }}
                             >
-                              <strong className="tabular-nums">{c.case_code}</strong>
+                              <strong className="tabular-nums" title={c.case_code}>
+                                {formatShortCode(c.case_code)}
+                              </strong>
                               <div style={{ display: 'inline-flex', gap: 6 }}>
                                 <StatusChip
                                   label={CASE_TYPE_LABEL[c.case_type]}
@@ -400,7 +408,9 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
 
                             <div style={{ fontSize: 13, fontWeight: 600 }}>
                               {c.customer_name} ·{' '}
-                              <span className="tabular-nums">{c.order_code}</span>
+                              <span className="tabular-nums" title={c.order_code}>
+                                {formatShortCode(c.order_code)}
+                              </span>
                             </div>
 
                             <div
@@ -463,8 +473,8 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
                         >
                           <div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              <h2 className="ec-section-title tabular-nums">
-                                {activeCase.case_code}
+                              <h2 className="ec-section-title tabular-nums" title={activeCase.case_code}>
+                                {formatShortCode(activeCase.case_code)}
                               </h2>
                               <StatusChip
                                 label={CASE_TYPE_LABEL[activeCase.case_type]}
@@ -473,9 +483,11 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
                               <StatusChip status={activeCase.status} />
                             </div>
                             <div className="ec-meta-text tabular-nums" style={{ marginTop: 4 }}>
-                              Đơn {activeCase.order_code}
-                              {activeCase.delivery_code ? ` · Túi ${activeCase.delivery_code}` : ''} ·
-                              Tạo lúc {formatDateTimeVn(activeCase.created_at)}
+                              Đơn {formatShortCode(activeCase.order_code)}
+                              {activeCase.delivery_code
+                                ? ` · Túi ${formatShortCode(activeCase.delivery_code)}`
+                                : ''}{' '}
+                              · Tạo lúc {formatDateTimeVn(activeCase.created_at)}
                             </div>
                           </div>
 
@@ -994,7 +1006,7 @@ export function AdminSupportQueueView({ searchKeyword = '' }: AdminSupportQueueV
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 8 }}>
           <div className="ec-meta-text">
             Khách hàng: <strong>{activeCase?.customer_name}</strong> · Đơn{' '}
-            <strong className="tabular-nums">{activeCase?.order_code}</strong>
+            <strong className="tabular-nums">{formatShortCode(activeCase?.order_code)}</strong>
           </div>
           {activeCase?.has_active_refund && (
             <div

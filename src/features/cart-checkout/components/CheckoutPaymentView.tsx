@@ -4,7 +4,7 @@ import { Link, useLocation, useParams } from 'react-router'
 import { isDeliveryDatePlanLocked } from '../../../shared/admin/mockSync'
 import { ApiError, isMockEnabled } from '../../../shared/api/client'
 import { OrderStepProgress, QueryStateBoundary, StatusChip } from '../../../shared/ui'
-import { formatDateVn, formatVnd } from '../../../shared/utils/format'
+import { formatDateVn, formatShortCode, formatVnd } from '../../../shared/utils/format'
 import {
   useCheckoutOrder,
   useExpirePaymentLink,
@@ -203,8 +203,8 @@ export function CheckoutPaymentView() {
                 <StatusChip label="ĐƠN HÀNG ĐÃ BỊ HỦY" tone="danger" />
               </div>
 
-              <h1 className="ec-page-title">
-                Đơn hàng {record.order.order_code} đã bị hủy — không thể thanh toán
+              <h1 className="ec-page-title" title={record.order.order_code}>
+                Đơn hàng {formatShortCode(record.order.order_code)} đã bị hủy — không thể thanh toán
               </h1>
 
               <p className="ec-meta-text" style={{ margin: 0, fontSize: 14, lineHeight: '22px' }}>
@@ -250,7 +250,9 @@ export function CheckoutPaymentView() {
                 <StatusChip label="THANH TOÁN THÀNH CÔNG" tone="success" />
               </div>
 
-              <h1 className="ec-page-title">Đơn hàng {record.order.order_code} đã xác nhận</h1>
+              <h1 className="ec-page-title" title={record.order.order_code}>
+                Đơn hàng {formatShortCode(record.order.order_code)} đã xác nhận
+              </h1>
 
               <p className="ec-meta-text" style={{ margin: 0, fontSize: 14, lineHeight: '22px' }}>
                 Cảm ơn bạn đã đặt <strong>{record.package_name}</strong>. Giao dịch{' '}

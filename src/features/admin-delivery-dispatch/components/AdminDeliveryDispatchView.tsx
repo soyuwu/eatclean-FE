@@ -16,7 +16,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { useAdminContext } from '../../../shared/admin/AdminContext'
 import { isMockEnabled } from '../../../shared/api/client'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
-import { formatDateTimeVn, formatDateVn } from '../../../shared/utils/format'
+import { formatDateTimeVn, formatDateVn, formatShortCode } from '../../../shared/utils/format'
 import { useDeliveryZones } from '../../auth-account/hooks'
 import { useCatalogSystemData, useToggleZoneActive } from '../../admin-catalog-system/hooks'
 import type { AdminDeliveryZoneItem } from '../../admin-catalog-system/types'
@@ -140,7 +140,7 @@ export function AdminDeliveryDispatchView({
     try {
       await retryBookMutation.mutateAsync(rec.order_delivery_id)
       message.success(
-        `Đã đặt lại vận đơn thành công cho ${rec.delivery_code} và mở khóa in phiếu A6.`,
+        `Đã đặt lại vận đơn thành công cho ${formatShortCode(rec.delivery_code)} và mở khóa in phiếu A6.`,
       )
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không thể đặt lại vận đơn')
@@ -182,7 +182,7 @@ export function AdminDeliveryDispatchView({
     }
     if (matched.delivery_status !== 'PACKED' || !matched.tracking_code) {
       message.error(
-        `Chặn bàn giao: Túi ${matched.delivery_code} chưa ở trạng thái sẵn sàng bàn giao.`,
+        `Chặn bàn giao: Túi ${formatShortCode(matched.delivery_code)} chưa ở trạng thái sẵn sàng bàn giao.`,
       )
       return
     }
@@ -197,7 +197,9 @@ export function AdminDeliveryDispatchView({
       key: 'delivery',
       render: (_, r) => (
         <div>
-          <strong className="tabular-nums">{r.delivery_code}</strong>
+          <strong className="tabular-nums" title={r.delivery_code}>
+            {formatShortCode(r.delivery_code)}
+          </strong>
           <div className="ec-meta-text">
             {r.zone_name} · {r.cold_storage_slot_code ?? 'Chưa xếp kệ'}
           </div>
@@ -522,7 +524,7 @@ export function AdminDeliveryDispatchView({
                     <strong>Cảnh báo Quản trị viên:</strong> Có {counts.apiErrors.length} lần giao
                     đặt chuyến API thất bại quá 3 lần thử lại:{' '}
                     {counts.apiErrors
-                      .map((e) => `${e.delivery_code} (${e.api_last_error})`)
+                      .map((e) => `${formatShortCode(e.delivery_code)} (${e.api_last_error})`)
                       .join('; ')}
                     .
                   </div>
@@ -686,7 +688,7 @@ export function AdminDeliveryDispatchView({
                     type={scanInput === rec.delivery_code ? 'primary' : 'default'}
                     onClick={() => setScanInput(rec.delivery_code)}
                   >
-                    {rec.delivery_code} ({rec.tracking_code})
+                    {formatShortCode(rec.delivery_code)} ({rec.tracking_code})
                   </Button>
                 ))}
               </div>
@@ -701,7 +703,7 @@ export function AdminDeliveryDispatchView({
       <Drawer
         open={Boolean(liveDrawerRec)}
         onClose={() => setWebhookDrawerRec(null)}
-        title={`Lịch sử sự kiện vận đơn · ${liveDrawerRec?.delivery_code ?? ''}`}
+        title={`Lịch sử sự kiện vận đơn · ${formatShortCode(liveDrawerRec?.delivery_code)}`}
         width={520}
       >
         {liveDrawerRec && (

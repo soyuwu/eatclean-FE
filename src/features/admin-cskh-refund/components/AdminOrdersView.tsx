@@ -3,7 +3,7 @@ import { App as AntdApp, Button, Empty, Input, Modal, Select, Skeleton, Table, T
 import type { ColumnsType } from 'antd/es/table'
 import { useAdminContext } from '../../../shared/admin/AdminContext'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
-import { formatDateTimeVn, formatDateVn, formatVnd } from '../../../shared/utils/format'
+import { formatDateTimeVn, formatDateVn, formatShortCode, formatVnd } from '../../../shared/utils/format'
 import type { OrderStatus } from '../../cart-checkout'
 import { VIETNAM_BANKS } from '../../customer-support/mock'
 import { useAdminOrders, useCancelAdminOrder } from '../hooks'
@@ -92,8 +92,8 @@ export function AdminOrdersView({ searchKeyword = '' }: AdminOrdersViewProps) {
       })
       message.success(
         hasCompleteBank
-          ? `Đã hủy cả đơn ${selectedRecord.order.order_code} và tạo lệnh hoàn tiền 100% chờ duyệt.`
-          : `Đã hủy cả đơn ${selectedRecord.order.order_code} và mở hồ sơ hoàn tiền 100% (chờ bổ sung tài khoản nhận hoàn).`,
+          ? `Đã hủy cả đơn ${formatShortCode(selectedRecord.order.order_code)} và tạo lệnh hoàn tiền 100% chờ duyệt.`
+          : `Đã hủy cả đơn ${formatShortCode(selectedRecord.order.order_code)} và mở hồ sơ hoàn tiền 100% (chờ bổ sung tài khoản nhận hoàn).`,
       )
       setCancelReason('')
       setCancelAccountNo('')
@@ -110,8 +110,8 @@ export function AdminOrdersView({ searchKeyword = '' }: AdminOrdersViewProps) {
       key: 'order_customer',
       render: (_, r) => (
         <div>
-          <div style={{ fontWeight: 700 }} className="tabular-nums">
-            {r.order.order_code} ·{' '}
+          <div style={{ fontWeight: 700 }} className="tabular-nums" title={r.order.order_code}>
+            {formatShortCode(r.order.order_code)} ·{' '}
             <span style={{ color: 'var(--ec-primary)' }}>{r.package_code}</span>
           </div>
           <div className="ec-meta-text">
@@ -225,8 +225,8 @@ export function AdminOrdersView({ searchKeyword = '' }: AdminOrdersViewProps) {
                 }}
               >
                 <div>
-                  <h2 className="ec-section-title tabular-nums">
-                    {selectedRecord.order.order_code}
+                  <h2 className="ec-section-title tabular-nums" title={selectedRecord.order.order_code}>
+                    {formatShortCode(selectedRecord.order.order_code)}
                   </h2>
                   <div className="ec-meta-text tabular-nums">
                     Đặt lúc {formatDateTimeVn(selectedRecord.order.placed_at)}
@@ -347,7 +347,7 @@ export function AdminOrdersView({ searchKeyword = '' }: AdminOrdersViewProps) {
       </div>
 
       <Modal
-        title={`Xác nhận hủy cả đơn · ${selectedRecord?.order.order_code ?? ''}`}
+        title={`Xác nhận hủy cả đơn · ${formatShortCode(selectedRecord?.order.order_code)}`}
         open={cancelModalOpen}
         onCancel={() => {
           setCancelModalOpen(false)
