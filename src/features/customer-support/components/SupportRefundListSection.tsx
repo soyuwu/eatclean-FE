@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { App as AntdApp, Button, Empty, Input, Modal, Select, Skeleton } from 'antd'
 import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import {
@@ -22,7 +22,11 @@ const CASE_TYPE_LABEL: Record<SupportCaseType, string> = {
 
 type CaseFilter = 'ALL' | 'OPEN' | 'RESOLVED' | 'REJECTED'
 
-export function SupportRefundListSection() {
+interface SupportRefundListSectionProps {
+  targetDeliveryId?: string | null
+}
+
+export function SupportRefundListSection({ targetDeliveryId }: SupportRefundListSectionProps) {
   const { message } = AntdApp.useApp()
   const casesQuery = useSupportCases()
   const submitAccountMutation = useSubmitRefundAccount()
@@ -60,6 +64,33 @@ export function SupportRefundListSection() {
     setAccountNo(item.refund_account_no ?? '')
     setAccountName(item.refund_account_name ?? '')
   }
+
+  useEffect(() => {
+    if (!targetDeliveryId || casesQuery.isLoading) return
+    const targetCase = cases.find((c) => c.order_delivery_id === targetDeliveryId)
+    if (!targetCase) return
+    setFilter('ALL')
+    const latestRefund = targetCase.refunds[0]
+    if (
+      targetCase.status === 'OPEN' &&
+      ((!targetCase.refund_account_no && targetCase.estimated_refund_amount > 0) ||
+        latestRefund?.status === 'FAILED')
+    ) {
+      setEditingCaseId(targetCase.id)
+      setBankBin(targetCase.refund_bank_bin ?? '970436')
+      setAccountNo(targetCase.refund_account_no ?? '')
+      setAccountName(targetCase.refund_account_name ?? '')
+    }
+  }, [targetDeliveryId, cases, casesQuery.isLoading])
+
+  useEffect(() => {
+    if (!targetDeliveryId) return
+    const targetCase = cases.find((c) => c.order_delivery_id === targetDeliveryId)
+    if (!targetCase) return
+    document
+      .getElementById(`support-case-${targetCase.id}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [targetDeliveryId, cases, filteredCases])
 
   const handleSaveBankAccount = async (targetCase: SupportCaseDetail) => {
     if (!bankBin || !accountNo.trim() || !accountName.trim()) {
@@ -153,13 +184,16 @@ export function SupportRefundListSection() {
                 latestRefund?.status !== 'FAILED'
               const needsBankAccount =
                 item.status === 'OPEN' &&
-                !isPendingDeliveryFaultCheck &&
                 ((!item.refund_account_no && item.estimated_refund_amount > 0) ||
                   latestRefund?.status === 'FAILED')
               const isEditingThisCase = editingCaseId === item.id
 
               return (
-                <article key={item.id} className="ec-support-card">
+                <article
+                  key={item.id}
+                  id={`support-case-${item.id}`}
+                  className="ec-support-card"
+                >
                   <div
                     style={{
                       display: 'flex',
@@ -225,8 +259,6 @@ export function SupportRefundListSection() {
                           {maskAccountNumber(item.refund_account_no)}
                         </div>
                       </div>
-                    ) : isPendingDeliveryFaultCheck ? (
-                      <StatusChip label="Chờ CSKH xác minh nguyên nhân" tone="info" />
                     ) : (
                       <div
                         style={{
@@ -238,7 +270,7 @@ export function SupportRefundListSection() {
                         }}
                       >
                         <StatusChip label="Chưa cập nhật tài khoản" tone="warning" />
-                        {needsBankAccount && (
+                        {needsBankAccount && latestRefund?.status !== 'FAILED' && (
                           <Button
                             size="small"
                             type={isEditingThisCase ? 'default' : 'primary'}
@@ -260,8 +292,8 @@ export function SupportRefundListSection() {
                         backgroundColor: 'var(--ec-storefront-bg)',
                       }}
                     >
-                      CSKH đang liên hệ xác minh nguyên nhân giao thất bại. Nếu lỗi thuộc hệ thống
-                      hoặc đối tác vận chuyển, CSKH sẽ lập lệnh hoàn tiền cho bạn.
+                      CSKH đang xác minh nguyên nhân giao thất bại. Bạn có thể nhập trước tài khoản
+                      nhận tiền; lệnh hoàn chỉ được tạo nếu CSKH xác nhận đủ điều kiện.
                     </div>
                   )}
 
@@ -288,6 +320,8 @@ export function SupportRefundListSection() {
                       <div style={{ fontSize: 13.5, fontWeight: 700, color: '#9A5B00' }}>
                         {latestRefund?.status === 'FAILED'
                           ? `Cập nhật lại tài khoản nhận hoàn cho đơn ${item.order_code}`
+                          : isPendingDeliveryFaultCheck
+                            ? `Nhập trước tài khoản nhận hoàn cho đơn ${item.order_code}`
                           : `Nhập tài khoản nhận hoàn ${formatVnd(item.estimated_refund_amount)} cho đơn ${item.order_code}`}
                       </div>
                       {latestRefund?.status === 'FAILED' && latestRefund.failure_reason && (

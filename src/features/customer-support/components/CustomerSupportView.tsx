@@ -12,6 +12,7 @@ type SupportTabKey = 'complaint' | 'consultation'
 export function CustomerSupportView() {
   const [searchParams, setSearchParams] = useSearchParams()
   const complaintParam = searchParams.get('complaint')
+  const refundDeliveryParam = searchParams.get('refundDelivery')
   const sessionQuery = useAuthSession()
   const session = sessionQuery.data ?? null
 
@@ -140,7 +141,7 @@ export function CustomerSupportView() {
                   />
                 )}
 
-                <SupportRefundListSection />
+                <SupportRefundListSection targetDeliveryId={refundDeliveryParam} />
               </div>
             ),
           },
