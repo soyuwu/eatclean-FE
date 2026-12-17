@@ -59,4 +59,8 @@ npm run preview
 
 `npm run build` kiểm tra TypeScript và tạo bản build trong `dist/`. Lệnh preview phục vụ bản build đó tại URL in trong terminal. GitHub Actions cũng chạy `npm ci` và `npm run build` cho mỗi push hoặc pull request.
 
-Khi triển khai lên AWS, đặt `VITE_API_BASE_URL` thành URL HTTPS của backend trước khi build. Giá trị này xuất hiện trong mã gửi tới trình duyệt. Tải nội dung `dist/` lên S3 và cấu hình CloudFront trả về `/index.html` cho đường dẫn trang như `/admin`.
+## CI/CD lên AWS
+
+Push vào `main` sẽ tự động build, upload `dist/` lên S3 và làm mới cache CloudFront. Pull request và nhánh khác chỉ chạy kiểm tra build. Có thể deploy thủ công từ **Actions → Frontend CI/CD → Run workflow** với nhánh `main`.
+
+Làm theo [hướng dẫn triển khai](.github/DEPLOYMENT.md) để cấu hình AWS và 4 repository variables gồm `AWS_REGION`, `AWS_ROLE_ARN`, `S3_BUCKET` và `CLOUDFRONT_DISTRIBUTION_ID`. Workflow dùng OIDC, đặt `VITE_USE_MOCK=false` và `VITE_API_BASE_URL=/api`. CloudFront phục vụ React từ S3 và chuyển `/api/*` đến EC2 trong cùng distribution.

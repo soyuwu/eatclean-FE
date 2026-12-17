@@ -1,15 +1,145 @@
-name: Frontend CI
-on: [push, pull_request]
+name: Frontend CI/CD
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+# Serialize the entire production pipeline, including build, so deployments
+# cannot overlap or be interrupted halfway through uploading a release.
+concurrency:
+  group: frontend-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VITE_API_BASE_URL: /api
+      VITE_USE_MOCK: 'false'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
-      - run: npm run build
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck and build
+        run: npm run build
+
+      - name: Upload production build
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+      S3_BUCKET: ${{ vars.S3_BUCKET }}
+      CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+      AWS_PAGER: ''
+    steps:
+      - name: Validate deployment configuration
+        run: |
+          for variable in AWS_REGION AWS_ROLE_ARN S3_BUCKET CLOUDFRONT_DISTRIBUTION_ID; do
+            if [[ -z "${!variable}" ]]; then
+              echo "::error::Missing repository variable: $variable"
+              exit 1
+            fi
+          done
+          if [[ "$S3_BUCKET" == *'/'* || "$S3_BUCKET" =~ [[:space:]] ]]; then
+            echo '::error::S3_BUCKET must be a bucket name without s3://, a path, or whitespace.'
+            exit 1
+          fi
+
+      - name: Download production build
+        uses: actions/download-artifact@v8
+        with:
+          name: frontend-dist
+          path: dist/
+
+      - name: Verify deployment artifact
+        run: |
+          test -s dist/index.html
+          test -d dist/assets
+
+      - name: Authenticate to AWS using OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: frontend-${{ github.run_id }}
+
+      # Keep previous hashed assets available for clients with an older page.
+      - name: Upload versioned assets
+        run: |
+          aws s3 sync dist/assets/ "s3://$S3_BUCKET/assets/" \
+            --cache-control 'public,max-age=31536000,immutable' \
+            --only-show-errors --no-progress
+
+      - name: Upload public files
+        run: |
+          aws s3 cp dist/ "s3://$S3_BUCKET/" --recursive \
+            --exclude 'assets/*' --exclude 'index.html' \
+            --cache-control 'public,max-age=0,must-revalidate' \
+            --only-show-errors --no-progress
+
+      # Publish the entry point only after all its dependencies are available.
+      - name: Publish index.html
+        run: |
+          aws s3 cp dist/index.html "s3://$S3_BUCKET/index.html" \
+            --content-type 'text/html; charset=utf-8' \
+            --cache-control 'no-cache,no-store,must-revalidate' \
+            --only-show-errors --no-progress
+
+      - name: Invalidate CloudFront and wait for completion
+        run: |
+          invalidation_id=$(aws cloudfront create-invalidation \
+            --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" \
+            --paths '/*' --query 'Invalidation.Id' --output text)
+          echo "CloudFront invalidation: $invalidation_id"
+          aws cloudfront wait invalidation-completed \
+            --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" \
+            --id "$invalidation_id"
+          printf 'Deployed commit `%s` to S3. CloudFront invalidation `%s` completed.\n' \
+            "$GITHUB_SHA" "$invalidation_id" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check CloudFront pages and API
+        run: |
+          domain=$(aws cloudfront get-distribution \
+            --id "$CLOUDFRONT_DISTRIBUTION_ID" \
+            --query 'Distribution.DomainName' --output text)
+          base="https://$domain"
+          for path in / /admin; do
+            curl -fsS --max-time 30 --retry 2 "$base$path" -o page.html
+            cmp dist/index.html page.html
+          done
+          curl -fsS --max-time 30 --retry 2 "$base/api/health" |
+            jq -e '.status == "ok" and .database == "up"'
+          printf 'Verified [frontend](%s) and [API](%s/api/health).\n' \
+            "$base" "$base" >> "$GITHUB_STEP_SUMMARY"
