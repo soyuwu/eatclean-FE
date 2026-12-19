@@ -140,6 +140,32 @@ export function AdminProcurementInventoryView({
   const [issueLot, setIssueLot] = useState<InventoryLot | null>(null)
   const [issueBatchId, setIssueBatchId] = useState<string>('')
   const [issueQty, setIssueQty] = useState<number>(1)
+  const selectedIssueBatch = productionQuery.data?.batches.find((batch) => batch.id === issueBatchId)
+  const issueMaterialRequirement = selectedIssueBatch?.material_requirements?.find(
+    (requirement) => requirement.ingredient_id === issueLot?.ingredient_id,
+  )
+  const lotIngredientById = useMemo(
+    () => new Map(lots.map((lot) => [lot.id, lot.ingredient_id])),
+    [lots],
+  )
+  const alreadyIssuedQty = issueLot
+    ? movements.reduce((total, movement) => {
+        if (
+          movement.reason !== 'ISSUE_TO_KITCHEN' ||
+          movement.production_batch_id !== issueBatchId ||
+          lotIngredientById.get(movement.inventory_lot_id) !== issueLot.ingredient_id
+        ) {
+          return total
+        }
+        return total + movement.qty
+      }, 0)
+    : 0
+  const remainingRequiredQty = issueMaterialRequirement
+    ? Math.max(0, Number((issueMaterialRequirement.required_qty - alreadyIssuedQty).toFixed(3)))
+    : null
+  const suggestedIssueQty = issueLot
+    ? Math.min(issueLot.quantity_on_hand, remainingRequiredQty ?? 0.001)
+    : 0
 
   useEffect(() => {
     if (batchOptions.length > 0 && !batchOptions.some((o) => o.value === issueBatchId)) {
@@ -148,6 +174,10 @@ export function AdminProcurementInventoryView({
       setIssueBatchId('')
     }
   }, [batchOptions, issueBatchId])
+
+  useEffect(() => {
+    if (issueLot) setIssueQty(suggestedIssueQty)
+  }, [issueLot, issueBatchId, suggestedIssueQty])
 
   const [discardLot, setDiscardLot] = useState<InventoryLot | null>(null)
   const [discardReason, setDiscardReason] = useState<'DISCARD_EXPIRED' | 'DISCARD_DAMAGED'>(
@@ -562,7 +592,6 @@ export function AdminProcurementInventoryView({
                   disabled={!canIssue}
                   onClick={() => {
                     setIssueLot(r)
-                    setIssueQty(Math.min(r.quantity_on_hand, Math.max(0.5, r.reserved_qty || 1)))
                   }}
                 >
                   Xuất FEFO
@@ -1716,12 +1745,24 @@ export function AdminProcurementInventoryView({
                 Số lượng xuất ({issueLot.unit})
               </div>
               <InputNumber
-                min={0.1}
-                step={0.5}
+                min={0.001}
+                step={0.001}
+                precision={3}
                 value={issueQty}
                 onChange={(v) => setIssueQty(Number(v ?? 0))}
                 style={{ width: '100%' }}
               />
+              {remainingRequiredQty !== null ? (
+                <div className="ec-meta-text" style={{ fontSize: 12, marginTop: 4 }}>
+                  Định mức mẻ còn thiếu: {formatQty(remainingRequiredQty)} {issueLot.unit}
+                  {alreadyIssuedQty > 0 &&
+                    ` (đã xuất ${formatQty(alreadyIssuedQty)} / ${formatQty(issueMaterialRequirement?.required_qty ?? 0)} ${issueLot.unit})`}
+                </div>
+              ) : (
+                <div className="ec-meta-text" style={{ fontSize: 12, marginTop: 4 }}>
+                  Mẻ chưa có định mức nguyên liệu này; vui lòng nhập số lượng thực tế.
+                </div>
+              )}
               {issueQty > issueLot.quantity_on_hand && (
                 <div style={{ color: 'var(--ec-danger)', fontSize: 12, marginTop: 4 }}>
                   Vượt tồn kho hiện có ({formatQty(issueLot.quantity_on_hand)} {issueLot.unit}) — hệ thống sẽ
