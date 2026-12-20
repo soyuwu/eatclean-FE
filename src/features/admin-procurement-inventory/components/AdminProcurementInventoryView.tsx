@@ -21,6 +21,7 @@ import { QueryStateBoundary, StatusChip } from '../../../shared/ui'
 import { formatDateTimeVn, formatDateVn, formatQty, formatShortCode, formatVnd } from '../../../shared/utils/format'
 import { useProductionPacking } from '../../admin-production-packing/hooks'
 import { toIsoDate } from '../../meal-catalog/schedule'
+import { buildDailyFefoPlan } from '../fefoPlan'
 import {
   useApprovePo,
   useCloseShortPo,
@@ -45,6 +46,7 @@ import type {
   StockMovement,
   Supplier,
 } from '../types'
+import { DailyFefoIssueModal } from './DailyFefoIssueModal'
 import './admin-procurement.css'
 
 export interface AdminProcurementInventoryViewProps {
@@ -119,6 +121,8 @@ export function AdminProcurementInventoryView({
 
   const [statusFilter, setStatusFilter] = useState<'ALL' | PurchaseOrderStatus>('ALL')
   const [lotStockFilter, setLotStockFilter] = useState<'IN_STOCK' | 'DEPLETED' | 'ALL'>('IN_STOCK')
+  const [filterByDeliveryDate, setFilterByDeliveryDate] = useState(false)
+  const [dailyFefoModalOpen, setDailyFefoModalOpen] = useState(false)
   const [selectedPoId, setSelectedPoId] = useState<string>('')
   const [receiveQtyMap, setReceiveQtyMap] = useState<Record<string, number>>({})
   const [lotCodeMap, setLotCodeMap] = useState<Record<string, string>>({})
@@ -203,11 +207,27 @@ export function AdminProcurementInventoryView({
     })
   }, [pos, statusFilter, q])
 
+  const dailyFefoPlan = useMemo(
+    () =>
+      buildDailyFefoPlan({
+        batches: productionQuery.data?.batches ?? [],
+        lots,
+        movements,
+        requiredMinExpiry,
+      }),
+    [productionQuery.data?.batches, lots, movements, requiredMinExpiry],
+  )
+
   const inStockLotsCount = useMemo(
     () => lots.filter((l) => l.quantity_on_hand > 0).length,
     [lots],
   )
   const depletedLotsCount = lots.length - inStockLotsCount
+  const dayMatchedLotsCount = useMemo(
+    () =>
+      lots.filter((l) => dailyFefoPlan.requiredIngredientIds.has(l.ingredient_id)).length,
+    [lots, dailyFefoPlan.requiredIngredientIds],
+  )
 
   const filteredLots = useMemo(
     () =>
@@ -218,13 +238,16 @@ export function AdminProcurementInventoryView({
             : lotStockFilter === 'IN_STOCK'
               ? l.quantity_on_hand > 0
               : l.quantity_on_hand <= 0
+        const matchDay =
+          !filterByDeliveryDate ||
+          dailyFefoPlan.requiredIngredientIds.has(l.ingredient_id)
         const matchSearch =
           !q ||
           l.lot_code.toLowerCase().includes(q) ||
           l.ingredient_name.toLowerCase().includes(q)
-        return matchStock && matchSearch
+        return matchStock && matchDay && matchSearch
       }),
-    [lots, lotStockFilter, q],
+    [lots, lotStockFilter, filterByDeliveryDate, dailyFefoPlan.requiredIngredientIds, q],
   )
 
   const filteredSuppliers = useMemo(
@@ -1370,10 +1393,35 @@ export function AdminProcurementInventoryView({
                     <h2 className="ec-section-title">
                       Lô tồn kho FEFO (so chuẩn ngày giao {formatDateVn(deliveryDate)})
                     </h2>
-                    <StatusChip
-                      label={`Khóa xuất lô HSD < ${formatDateVn(requiredMinExpiry)}`}
-                      tone="brand"
-                    />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <StatusChip
+                        label={`Khóa xuất lô HSD < ${formatDateVn(requiredMinExpiry)}`}
+                        tone="brand"
+                      />
+                      <Tooltip
+                        title={
+                          !isWarehouse
+                            ? 'Chỉ nhân viên Kho mới được phép xuất kho FEFO theo ngày'
+                            : productionQuery.isLoading
+                              ? 'Đang tải danh sách mẻ sản xuất...'
+                              : undefined
+                        }
+                      >
+                        <span>
+                          <Button
+                            type="primary"
+                            size="small"
+                            disabled={!isWarehouse || productionQuery.isLoading}
+                            onClick={() => setDailyFefoModalOpen(true)}
+                          >
+                            Xuất FEFO theo ngày {formatDateVn(deliveryDate)}
+                            {dailyFefoPlan.allocations.length > 0
+                              ? ` (${dailyFefoPlan.allocations.length})`
+                              : ''}
+                          </Button>
+                        </span>
+                      </Tooltip>
+                    </div>
                   </div>
                   <div className="ec-filter-row" style={{ marginBottom: 14 }}>
                     {(
@@ -1392,6 +1440,21 @@ export function AdminProcurementInventoryView({
                         {f.label}
                       </button>
                     ))}
+                    <Tooltip
+                      title={
+                        dailyFefoPlan.batchCountWithReq === 0
+                          ? `Ngày ${formatDateVn(deliveryDate)} chưa có mẻ sản xuất kèm định mức nguyên liệu`
+                          : `Chỉ hiển thị lô của các nguyên liệu cần cho ngày giao ${formatDateVn(deliveryDate)}`
+                      }
+                    >
+                      <button
+                        type="button"
+                        className={`ec-filter-chip${filterByDeliveryDate ? ' is-active' : ''}`}
+                        onClick={() => setFilterByDeliveryDate((prev) => !prev)}
+                      >
+                        Cần cho ngày {formatDateVn(deliveryDate)} ({dayMatchedLotsCount})
+                      </button>
+                    </Tooltip>
                   </div>
                   <Table<InventoryLot>
                     rowKey="id"
@@ -1409,11 +1472,12 @@ export function AdminProcurementInventoryView({
                               : 'Không tìm thấy lô tồn kho phù hợp'
                           }
                         >
-                          {(Boolean(q) || lotStockFilter !== 'ALL') && (
+                          {(Boolean(q) || lotStockFilter !== 'ALL' || filterByDeliveryDate) && (
                             <Button
                               size="small"
                               onClick={() => {
                                 setLotStockFilter('ALL')
+                                setFilterByDeliveryDate(false)
                                 clearSearch()
                               }}
                             >
@@ -1695,6 +1759,19 @@ export function AdminProcurementInventoryView({
           </div>
         )}
       </Modal>
+
+      {/* Daily Batch FEFO Modal */}
+      <DailyFefoIssueModal
+        open={dailyFefoModalOpen}
+        onClose={() => setDailyFefoModalOpen(false)}
+        deliveryDate={deliveryDate}
+        requiredMinExpiry={requiredMinExpiry}
+        batches={productionQuery.data?.batches ?? []}
+        lots={lots}
+        movements={movements}
+        isWarehouse={isWarehouse}
+        isProductionLoading={productionQuery.isLoading}
+      />
 
       {/* Issue FEFO Modal */}
       <Modal

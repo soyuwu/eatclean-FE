@@ -126,6 +126,64 @@ export function useIssueFefo() {
   })
 }
 
+export interface IssueFefoBatchItem {
+  key: string
+  label: string
+  inventory_lot_id: string
+  production_batch_id: string
+  qty: number
+}
+
+export interface IssueFefoBatchResult {
+  succeeded: number
+  failed: Array<{ key: string; label: string; error: string }>
+}
+
+export function useIssueFefoBatch() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      items,
+      delivery_date,
+      onProgress,
+    }: {
+      items: IssueFefoBatchItem[]
+      delivery_date: string
+      onProgress?: (done: number, total: number) => void
+    }): Promise<IssueFefoBatchResult> => {
+      let succeeded = 0
+      const failed: IssueFefoBatchResult['failed'] = []
+      for (let i = 0; i < items.length; i += 1) {
+        const item = items[i]
+        try {
+          await issueFefoToKitchen({
+            inventory_lot_id: item.inventory_lot_id,
+            production_batch_id: item.production_batch_id,
+            qty: item.qty,
+            delivery_date,
+          })
+          succeeded += 1
+        } catch (err) {
+          failed.push({
+            key: item.key,
+            label: item.label,
+            error: err instanceof Error ? err.message : 'Lỗi không xác định khi xuất FEFO',
+          })
+        } finally {
+          onProgress?.(i + 1, items.length)
+        }
+      }
+      return { succeeded, failed }
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: adminProcurementKeys.all })
+      void qc.invalidateQueries({ queryKey: ['admin', 'planning'] })
+      void qc.invalidateQueries({ queryKey: ['admin', 'production-packing'] })
+      void qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+    },
+  })
+}
+
 export function useDiscardLot() {
   const qc = useQueryClient()
   return useMutation({

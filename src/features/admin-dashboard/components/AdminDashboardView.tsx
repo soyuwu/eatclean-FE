@@ -19,6 +19,13 @@ const MEAL_SLOT_LABEL: Record<DishPortionSummary['meal_slot'], string> = {
   DINNER: 'Tối',
 }
 
+function formatKpiPercent(value: number | null | undefined): string {
+  if (value == null) return '—'
+  const num = Number(value)
+  if (!Number.isFinite(num)) return '—'
+  return `${num.toFixed(2)}%`
+}
+
 export function AdminDashboardView({
   deliveryDate,
   searchKeyword = '',
@@ -174,7 +181,7 @@ export function AdminDashboardView({
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span className="ec-meta-text">SLA hỗ trợ ≤ 48h:</span>
                 <strong className="tabular-nums">
-                  {data.kpi.support_sla_48h_pct != null ? `${data.kpi.support_sla_48h_pct}%` : '—'}
+                  {formatKpiPercent(data.kpi.support_sla_48h_pct)}
                 </strong>
                 {data.kpi.support_sla_48h_pct == null ? (
                   <StatusChip label="Chưa có dữ liệu" tone="neutral" />
@@ -199,7 +206,11 @@ export function AdminDashboardView({
                 <span className="ec-meta-text">Mục tiêu tăng trưởng ≥ 15%</span>
                 {aovGrowthPct != null ? (
                   <StatusChip
-                    label={aovGrowthPct >= 15 ? `Đạt · ${aovGrowthPct.toFixed(1)}%` : `${aovGrowthPct.toFixed(1)}%`}
+                    label={
+                      aovGrowthPct >= 15
+                        ? `Đạt · ${formatKpiPercent(aovGrowthPct)}`
+                        : formatKpiPercent(aovGrowthPct)
+                    }
                     tone={aovGrowthPct >= 15 ? 'success' : 'warning'}
                   />
                 ) : (
@@ -216,7 +227,7 @@ export function AdminDashboardView({
             >
               <div className="ec-meta-text">Food Cost %</div>
               <div className="ec-kpi-value tabular-nums">
-                {data.kpi.food_cost_pct != null ? `${data.kpi.food_cost_pct}%` : '—'}
+                {formatKpiPercent(data.kpi.food_cost_pct)}
               </div>
               <div className="ec-kpi-footer">
                 <span className="ec-meta-text">Ngưỡng ≤ 35%</span>
@@ -236,7 +247,7 @@ export function AdminDashboardView({
             >
               <div className="ec-meta-text">Hao hụt nguyên liệu</div>
               <div className="ec-kpi-value tabular-nums">
-                {data.kpi.material_waste_pct != null ? `${data.kpi.material_waste_pct}%` : '—'}
+                {formatKpiPercent(data.kpi.material_waste_pct)}
               </div>
               <div className="ec-kpi-footer">
                 <span className="ec-meta-text">Ngưỡng ≤ 3%</span>
@@ -256,7 +267,7 @@ export function AdminDashboardView({
             >
               <div className="ec-meta-text">Đóng gói sai / thiếu</div>
               <div className="ec-kpi-value tabular-nums">
-                {data.kpi.packing_error_pct != null ? `${data.kpi.packing_error_pct}%` : '—'}
+                {formatKpiPercent(data.kpi.packing_error_pct)}
               </div>
               <div className="ec-kpi-footer">
                 <span className="ec-meta-text">Ngưỡng &lt; 1%</span>
@@ -276,7 +287,7 @@ export function AdminDashboardView({
             >
               <div className="ec-meta-text">Giao đúng giờ (6–8h)</div>
               <div className="ec-kpi-value tabular-nums">
-                {data.kpi.on_time_delivery_pct != null ? `${data.kpi.on_time_delivery_pct}%` : '—'}
+                {formatKpiPercent(data.kpi.on_time_delivery_pct)}
               </div>
               <div className="ec-kpi-footer">
                 <span className="ec-meta-text">Ngưỡng ≥ 95%</span>
@@ -296,7 +307,7 @@ export function AdminDashboardView({
             >
               <div className="ec-meta-text">Khách đặt lại (3 tháng)</div>
               <div className="ec-kpi-value tabular-nums">
-                {data.kpi.reorder_rate_pct != null ? `${data.kpi.reorder_rate_pct}%` : '—'}
+                {formatKpiPercent(data.kpi.reorder_rate_pct)}
               </div>
               <div className="ec-kpi-footer">
                 <span className="ec-meta-text">Ngưỡng ≥ 40%</span>
